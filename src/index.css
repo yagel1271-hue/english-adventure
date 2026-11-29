@@ -324,3 +324,63 @@ h1, h2, h3 { margin: 0.3em 0; }
 .profile-wrap { position: relative; display: flex; }
 .profile-wrap .profile-card { flex: 1; }
 .edit-hero { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; font-size: 1.2rem; background: #fff; border: 3px solid #3a2a1a; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }
+
+.he-tile { display: inline-flex; align-items: center; justify-content: center; text-align: center; background: #fff3c4; border: 4px solid #a0782c; color: #4a2a0a; font-weight: 800; line-height: 1.1; padding: 4px; box-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.12); }
+.rhyme-opt { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+
+/* ---------- 3D world ---------- */
+.w3d { position: fixed; inset: 0; overflow: hidden; background: #8fd3ff; user-select: none; }
+.w3d-canvas { position: absolute; inset: 0; }
+.w3d-canvas canvas { display: block; width: 100%; height: 100%; }
+.w3d-hud { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; pointer-events: none; }
+.w3d-hud > * { pointer-events: auto; }
+.w3d-hero { display: flex; gap: 8px; align-items: center; background: rgba(40, 26, 14, 0.82); border: 3px solid #1d1d1d; color: #fff; padding: 4px 10px; text-align: right; }
+.w3d-hero .bar { width: 90px; height: 8px; }
+.w3d-wallet { display: flex; gap: 12px; font-family: var(--pix); font-size: 0.8rem; background: rgba(40, 26, 14, 0.82); color: #fff; padding: 10px 12px; border: 3px solid #1d1d1d; }
+.w3d-world { background: rgba(255, 255, 255, 0.85); border: 3px solid #3a2a1a; padding: 6px 12px; font-weight: 800; }
+.w3d-btns { display: flex; gap: 6px; margin-inline-start: auto; }
+.w3d-tracker { position: absolute; top: 74px; right: 8px; display: flex; flex-direction: column; gap: 6px; max-width: 290px; }
+.trk { text-align: right; background: rgba(251, 246, 234, 0.92); border: 3px solid #3a2a1a; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.trk.on { border-color: #c79100; box-shadow: 0 0 0 3px #ffd54f; }
+.trk small { font-size: 0.85rem; }
+.w3d-arrow { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.w3d-arrow span { font-size: 2.6rem; color: #ffd54f; text-shadow: 0 0 4px #000, 2px 2px 0 #3a2a1a; transition: transform 0.2s; display: block; }
+.w3d-arrow small { background: rgba(0, 0, 0, 0.55); color: #fff; padding: 2px 8px; font-weight: 700; }
+.w3d-toast { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); background: #fff8d6; border: 3px solid #8c5f30; padding: 8px 14px; font-weight: 800; font-size: 1.1rem; animation: rise 2.6s forwards; pointer-events: none; z-index: 4; white-space: nowrap; }
+.w3d-prompt { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: rgba(20, 20, 40, 0.8); color: #fff; padding: 8px 10px 8px 16px; border: 3px solid #ffd54f; font-weight: 800; font-size: 1.15rem; z-index: 3; }
+.w3d-prompt .act { min-width: 64px; height: 56px; font-size: 1.4rem; background: #ffd54f; border: 3px solid #1d1d1d; font-weight: 800; }
+.w3d-prompt kbd { font-family: var(--pix); background: #fff; border: 2px solid #333; padding: 2px 6px; }
+.w3d-help { position: absolute; bottom: 6px; right: 8px; font-size: 0.8rem; background: rgba(0, 0, 0, 0.45); color: #fff; padding: 3px 8px; }
+.w3d-modal { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.25); z-index: 10; padding: 10px; }
+.w3d-modal.side { justify-content: flex-start; align-items: stretch; background: rgba(0, 0, 0, 0.1); }
+.w3d-sheet { background: rgba(251, 246, 234, 0.97); border: 4px solid #3a2a1a; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3); padding: 12px 14px; width: min(980px, 100%); max-height: calc(100vh - 20px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; animation: popin 0.2s ease-out; }
+.w3d-sheet.narrow { width: min(620px, 100%); align-self: center; margin: auto; }
+.w3d-sheet.boss { background: rgba(239, 227, 250, 0.97); border-color: #4a2a6a; }
+.w3d-sheet.center-text { text-align: center; align-items: center; }
+.gear-sheet { width: min(520px, 100%); }
+.enc-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 3px dashed #c9b896; padding-bottom: 8px; }
+.enc-head .x-btn.small { margin-inline-start: auto; width: 44px; height: 44px; }
+.pre { white-space: pre-line; font-size: 1.15rem; line-height: 1.5; }
+.npc-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; direction: ltr; }
+.quest-offer { display: flex; flex-direction: column; gap: 6px; }
+.quest-offer ul { margin: 0; padding-inline-start: 22px; }
+.worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.world-card { background: #fff; border: 3px solid #3a2a1a; padding: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 1.05rem; }
+.world-card.on { background: #e6f6dc; }
+.world-card:disabled { opacity: 0.55; }
+.gear-list { display: flex; flex-direction: column; gap: 8px; }
+.gear-item { display: flex; align-items: center; gap: 10px; }
+.gear-item.on { background: #e6f6dc; }
+.swatch-big { width: 44px; height: 44px; border: 3px solid #3a2a1a; flex: none; }
+.joy { position: absolute; left: 24px; bottom: 24px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); border: 3px solid rgba(255, 255, 255, 0.7); touch-action: none; z-index: 3; }
+.knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); border: 3px solid #3a2a1a; pointer-events: none; }
+.cam-pad { position: absolute; right: 0; top: 140px; width: 45%; bottom: 120px; touch-action: none; z-index: 2; }
+.touch-btns { position: absolute; right: 18px; bottom: 100px; display: flex; flex-direction: column; gap: 10px; z-index: 3; }
+.tb { width: 66px; height: 66px; border-radius: 50%; font-size: 1.8rem; background: rgba(255, 255, 255, 0.85); border: 3px solid #3a2a1a; }
+.tb.on { background: #ffd54f; }
+@media (max-width: 700px) {
+  .w3d-tracker { top: auto; bottom: 170px; right: 6px; max-width: 200px; }
+  .w3d-tracker .trk small { font-size: 0.75rem; }
+  .w3d-world { display: none; }
+  .w3d-help { display: none; }
+}

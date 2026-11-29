@@ -174,6 +174,45 @@ export const STORIES: Story[] = [
   },
 ];
 
+STORIES.push(
+  {
+    id: 'st_tom', title: 'Tom and His Dog', icon: '🐶',
+    lines: ['Tom has a dog.', 'The dog is brown.', 'Tom likes his dog.', 'Every morning they run in the park.'],
+    he: 'לתום יש כלב. הכלב חום. תום אוהב את הכלב שלו. כל בוקר הם רצים בפארק.',
+    questions: [
+      { q: 'What color is the dog?', he: 'באיזה צבע הכלב?', options: ['brown', 'green', 'pink'], answer: 0 },
+      { q: 'When do they run?', he: 'מתי הם רצים?', options: ['every morning', 'at night', 'on Friday'], answer: 0 },
+    ],
+  },
+  {
+    id: 'st_week', title: 'My Week', icon: '📅',
+    lines: ['On Sunday I go to school.', 'On Monday I play football.', 'On Friday we eat dinner with grandma.', 'On Saturday I sleep late!'],
+    he: 'ביום ראשון אני הולך לבית הספר. ביום שני אני משחק כדורגל. ביום שישי אנחנו אוכלים ארוחת ערב עם סבתא. בשבת אני ישן עד מאוחר!',
+    questions: [
+      { q: 'When do I play football?', he: 'מתי אני משחק כדורגל?', options: ['on Monday', 'on Saturday', 'on Friday'], answer: 0 },
+      { q: 'Who do we eat dinner with?', he: 'עם מי אנחנו אוכלים ארוחת ערב?', options: ['grandma', 'the king', 'a dog'], answer: 0 },
+    ],
+  },
+  {
+    id: 'st_snowman', title: 'The Snowman', icon: '☃️',
+    lines: ['It is winter. It is very cold.', 'There is snow in the garden.', 'Dana and her brother make a snowman.', 'The snowman has a carrot nose and a red scarf.'],
+    he: 'חורף. קר מאוד. יש שלג בגינה. דנה ואחיה בונים איש שלג. לאיש השלג יש אף מגזר וצעיף אדום.',
+    questions: [
+      { q: 'What season is it?', he: 'איזו עונה עכשיו?', options: ['winter', 'summer', 'spring'], answer: 0 },
+      { q: 'What color is the scarf?', he: 'באיזה צבע הצעיף?', options: ['red', 'blue', 'yellow'], answer: 0 },
+    ],
+  },
+  {
+    id: 'st_shop', title: 'At the Fruit Shop', icon: '🍎',
+    lines: ['Mom and I go to the shop.', 'We want five apples and three bananas.', 'The man gives us the fruit.', 'Mom says: Thank you!'],
+    he: 'אמא ואני הולכים לחנות. אנחנו רוצים חמישה תפוחים ושלוש בננות. האיש נותן לנו את הפירות. אמא אומרת: תודה!',
+    questions: [
+      { q: 'How many apples do we want?', he: 'כמה תפוחים אנחנו רוצים?', options: ['five', 'three', 'ten'], answer: 0 },
+      { q: 'What does mom say?', he: 'מה אמא אומרת?', options: ['Thank you!', 'Goodbye, cat!', 'I am cold.'], answer: 0 },
+    ],
+  },
+);
+
 export const DIALOGUES: Dialogue[] = [
   {
     id: 'd_meet', title: 'Nice to meet you', npcIcon: '🧚',

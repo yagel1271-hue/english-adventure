@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { blockSprite, colorSprite, emojiSprite, heroSprite, pixiSprite, sceneSprite } from '../services/pixel';
+import { blockSprite, colorSprite, emojiSprite, heroSprite, pixiSprite, sceneSprite, shapeSprite } from '../services/pixel';
 import { sayEn, sayHe, sayHeNow } from '../services/audio';
 import { sfx } from '../services/sfx';
 import type { Avatar } from '../engine/model';
@@ -27,8 +27,17 @@ export function Icon({ icon, size = 96, variant = 'both' }: { icon: string; size
       </div>
     );
   }
+  if (icon.startsWith('he:')) {
+    const t = icon.slice(3);
+    return (
+      <div className="he-tile" style={{ width: size, height: size, fontSize: Math.min(size * 0.3, (size * 1.5) / Math.max(3, t.length)) }}>
+        {t}
+      </div>
+    );
+  }
   let src: string;
-  if (icon.startsWith('color:')) src = colorSprite(icon.slice(6));
+  if (icon.startsWith('shape:') || icon.startsWith('clock:')) src = shapeSprite(icon);
+  else if (icon.startsWith('color:')) src = colorSprite(icon.slice(6));
   else if (icon.startsWith('block:')) src = blockSprite(icon.slice(6));
   else if (icon.startsWith('size:') || icon.startsWith('prep:')) src = sceneSprite(icon);
   else src = emojiSprite(icon);

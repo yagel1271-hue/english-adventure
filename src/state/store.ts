@@ -15,6 +15,7 @@ export type Screen =
   | { name: 'house' }
   | { name: 'backpack' }
   | { name: 'editHero' }
+  | { name: 'world3d' }
   | { name: 'parent' };
 
 interface State {

@@ -1,0 +1,989 @@
+import * as THREE from 'three';
+import type { WorldDef } from '../content/worlds';
+import { buildTerrain, N, WATER, tIdx, type Terrain } from './terrain';
+import { Animal, Humanoid, chest, collectible, crystal, fence, flowerGeometry, gateModel, grassTuftGeometry, house, iconBlock, marker, portalModel, rockGeometry, treeGeometry, type Look } from './models';
+import { Vox, VOX_MAT, textSprite } from './voxel';
+
+export type EntKind = 'npc' | 'animal' | 'crystal' | 'block' | 'flower' | 'chest' | 'collect' | 'boss' | 'portal' | 'review' | 'gate';
+
+export interface EntInfo { id: string; kind: EntKind; itemId?: string; npcId?: string; tag?: string; model?: string }
+
+export interface Learnable { id: string; kind: 'crystal' | 'block' | 'flower' | 'animal'; itemId: string; icon: string; color?: string }
+
+export interface GameOptions {
+  world: WorldDef;
+  look: Look;
+  equipped: Partial<Record<string, string>>;
+  ability: { speed: number; pickup: number; jump: number };
+  learnables: Learnable[];
+  openedChests: string[];
+  gateOpen: boolean;
+  bossDone: boolean;
+  quality: 'high' | 'low';
+  onNear: (e: EntInfo | null) => void;
+  onInteract: (e: EntInfo) => void;
+  onQuality?: (q: 'high' | 'low') => void;
+}
+
+interface Ent extends EntInfo {
+  obj: THREE.Object3D;
+  x: number;
+  z: number;
+  r: number;
+  solid: boolean;
+  rig?: Humanoid;
+  animal?: Animal;
+  spin?: THREE.Object3D;
+  mark?: THREE.Sprite;
+  home?: { x: number; z: number };
+  target?: { x: number; z: number } | null;
+  wait?: number;
+  lid?: THREE.Group;
+  opened?: boolean;
+  removed?: boolean;
+  baseY?: number;
+}
+
+type Box = { x0: number; x1: number; z0: number; z1: number };
+
+export class Game {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  terrain: Terrain;
+  player: Humanoid;
+  pos = new THREE.Vector3();
+  vel = new THREE.Vector3();
+  grounded = true;
+  facing = 0;
+  yaw = 0;
+  pitch = 0.45;
+  dist = 7;
+  ents: Ent[] = [];
+  circles: { x: number; z: number; r: number }[] = [];
+  boxes: Box[] = [];
+  keys = new Set<string>();
+  touchMove = { x: 0, y: 0 };
+  touchRun = false;
+  paused = false;
+  near: Ent | null = null;
+  time = 0.28; // day time 0..1 (0.25 = morning)
+  private sun = new THREE.DirectionalLight('#fff4d6', 2.2);
+  private hemi = new THREE.HemisphereLight('#cfe8ff', '#4a6a3a', 1.1);
+  private stars: THREE.Points;
+  private fireflies: THREE.Points;
+  private water?: THREE.Mesh;
+  private clouds = new THREE.Group();
+  private particles: THREE.InstancedMesh;
+  private parts: { p: THREE.Vector3; v: THREE.Vector3; life: number; c: THREE.Color; s: number }[] = [];
+  private raf = 0;
+  private last = performance.now();
+  private frameTimes: number[] = [];
+  private qualityChecked = false;
+  private gate?: { bars: THREE.Mesh; open: boolean };
+  private boss?: Ent;
+  private portal?: { root: THREE.Group; swirl: THREE.Mesh };
+  private drag: { x: number; y: number; id: number } | null = null;
+  private opts: GameOptions;
+  private disposed = false;
+  private skyDay: THREE.Color;
+  private skyNight: THREE.Color;
+
+  private container: HTMLElement;
+
+  constructor(container: HTMLElement, opts: GameOptions) {
+    this.container = container;
+    this.opts = opts;
+    const w = opts.world;
+    this.renderer = new THREE.WebGLRenderer({ antialias: opts.quality === 'high', powerPreference: 'high-performance' });
+    this.applyQuality(opts.quality);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.touchAction = 'none';
+    this.skyDay = new THREE.Color(w.sky.day);
+    this.skyNight = new THREE.Color(w.sky.night);
+    this.scene.background = this.skyDay.clone();
+    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 30, w.sky.fog ? 70 : 95);
+
+    // lights
+    this.scene.add(this.hemi);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -26;
+    sc.right = sc.top = 26;
+    sc.near = 1;
+    sc.far = 120;
+    this.sun.shadow.bias = -0.0005;
+    this.scene.add(this.sun, this.sun.target);
+
+    // world
+    this.terrain = buildTerrain(w, w.stage);
+    this.scene.add(this.terrain.group);
+    this.buildWater();
+    this.decorate();
+    this.stars = this.makeStars();
+    this.fireflies = this.makeFireflies();
+    this.particles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 300);
+    this.particles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.particles.count = 0;
+    this.particles.frustumCulled = false;
+    this.scene.add(this.particles);
+
+    // player
+    this.player = new Humanoid(opts.look);
+    this.player.setGear(opts.equipped);
+    this.player.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
+    this.scene.add(this.player.root);
+    const [sx, sz] = w.layout.spawn;
+    this.pos.set(sx + 0.5, this.terrain.heightAt(sx, sz), sz + 0.5);
+    this.facing = Math.PI;
+    this.yaw = 0;
+
+    this.spawnNpcs();
+    this.spawnAnimalsAndLearnables(opts.learnables);
+    this.spawnChests(opts.openedChests);
+    this.buildArena(opts.gateOpen, opts.bossDone);
+
+    this.bindInput();
+    this.resize();
+    window.addEventListener('resize', this.resize);
+    this.loop();
+  }
+
+  // ------------------------------------------------------------ setup helpers
+  private applyQuality(q: 'high' | 'low') {
+    this.renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio, 1.75) : 1);
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.castShadow = q === 'high';
+  }
+
+  setQuality(q: 'high' | 'low') {
+    this.applyQuality(q);
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
+    });
+    this.resize();
+  }
+
+  private landSpot(rng: () => number, avoid: (x: number, z: number) => boolean = () => false, tries = 60): [number, number] | null {
+    for (let k = 0; k < tries; k++) {
+      const x = 8 + Math.floor(rng() * (N - 16));
+      const z = 8 + Math.floor(rng() * (N - 16));
+      if (this.terrain.isWater(x, z) || this.terrain.isWater(x + 1, z) || this.terrain.isWater(x, z + 1)) continue;
+      const hgt = this.terrain.heightAt(x, z);
+      if (Math.abs(this.terrain.heightAt(x + 1, z) - hgt) > 1 || Math.abs(this.terrain.heightAt(x, z + 1) - hgt) > 1) continue;
+      if (avoid(x, z)) continue;
+      if (this.circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.2)) continue;
+      if (this.boxes.some((b) => x > b.x0 - 1 && x < b.x1 + 1 && z > b.z0 - 1 && z < b.z1 + 1)) continue;
+      if (this.ents.some((e) => Math.hypot(e.x - x, e.z - z) < 2.2)) continue;
+      return [x + 0.5, z + 0.5];
+    }
+    return null;
+  }
+
+  private nearPlace(x: number, z: number) {
+    const L = this.opts.world.layout;
+    const places: [number, number, number][] = [[L.spawn[0], L.spawn[1], 7], [L.arena[0], L.arena[1], 9]];
+    if (L.village) places.push([L.village[0], L.village[1], 8]);
+    if (L.castle) places.push([L.castle[0], L.castle[1], 11]);
+    if (L.farm) places.push([L.farm[0], L.farm[1], 6]);
+    if (L.mine) places.push([L.mine[0], L.mine[1], 4]);
+    return places.some(([px, pz, r]) => Math.hypot(x - px, z - pz) < r);
+  }
+
+  private buildWater() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d')!;
+    g.fillStyle = this.opts.world.palette.water;
+    g.fillRect(0, 0, 32, 32);
+    g.fillStyle = 'rgba(255,255,255,0.25)';
+    for (let i = 0; i < 14; i++) g.fillRect(Math.floor(Math.random() * 28), Math.floor(Math.random() * 30), 4, 1);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(N / 4, N / 4);
+    t.magFilter = THREE.NearestFilter;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(N, N), new THREE.MeshLambertMaterial({ map: t, transparent: true, opacity: 0.78 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(N / 2, WATER, N / 2);
+    m.receiveShadow = true;
+    this.water = m;
+    this.scene.add(m);
+  }
+
+  private decorate() {
+    const w = this.opts.world;
+    const L = w.layout;
+    let s = w.stage * 999;
+    const rng = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const T = this.terrain;
+    const free = (x: number, z: number) => {
+      const i = tIdx(Math.floor(x), Math.floor(z));
+      return !T.isWater(x, z) && !(this.terrain as Terrain & { paths: Set<number> }).paths?.has(i) && !this.nearPlace(x, z);
+    };
+    // trees
+    const kinds: ('oak' | 'pine' | 'birch')[] = L.mountains ? ['pine', 'pine', 'oak'] : ['oak', 'oak', 'birch', 'pine'];
+    const treePos: Record<string, [number, number][]> = { oak: [], pine: [], birch: [] };
+    const addTree = (x: number, z: number, kind: 'oak' | 'pine' | 'birch') => {
+      if (!free(x, z) || this.circles.some((c) => Math.hypot(c.x - x, c.z - z) < 2.4)) return;
+      const top = T.heightAt(x, z);
+      if (top >= 13 && !L.mountains) return;
+      treePos[kind].push([x, z]);
+      this.circles.push({ x, z, r: 0.45 });
+    };
+    if (L.forest) for (let k = 0; k < 160; k++) {
+      const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * L.forest[2];
+      addTree(Math.floor(L.forest[0] + Math.cos(a) * d) + 0.5, Math.floor(L.forest[1] + Math.sin(a) * d) + 0.5, kinds[k % kinds.length]);
+    }
+    for (let k = 0; k < (L.islands ? 40 : 90); k++) {
+      const x = 6 + Math.floor(rng() * (N - 12)) + 0.5, z = 6 + Math.floor(rng() * (N - 12)) + 0.5;
+      if (T.heightAt(x, z) <= 2 && L.islands) continue;
+      addTree(x, z, kinds[Math.floor(rng() * kinds.length)]);
+    }
+    for (const kind of ['oak', 'pine', 'birch'] as const) {
+      const list = treePos[kind];
+      if (!list.length) continue;
+      const geo = treeGeometry(kind, kind === 'birch' ? '#7cb342' : w.palette.leaves);
+      const im = new THREE.InstancedMesh(geo, VOX_MAT, list.length);
+      const m4 = new THREE.Matrix4();
+      list.forEach(([x, z], i) => {
+        const sc = 0.85 + ((x * 7 + z * 13) % 10) / 25;
+        m4.compose(new THREE.Vector3(x, T.heightAt(x, z), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((x + z) % 4) * (Math.PI / 2)), new THREE.Vector3(sc, sc, sc));
+        im.setMatrixAt(i, m4);
+      });
+      im.castShadow = true;
+      im.receiveShadow = true;
+      this.scene.add(im);
+    }
+    // rocks, flowers and grass tufts
+    const scatter = (geo: THREE.BufferGeometry, n: number, solid: number, scale = 1) => {
+      const pts: [number, number][] = [];
+      for (let k = 0; k < n * 3 && pts.length < n; k++) {
+        const x = 5 + rng() * (N - 10), z = 5 + rng() * (N - 10);
+        if (!free(x, z) || this.circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.6)) continue;
+        if (T.heightAt(x, z) <= 2 && L.islands) continue;
+        pts.push([x, z]);
+        if (solid) this.circles.push({ x, z, r: solid });
+      }
+      const im = new THREE.InstancedMesh(geo, VOX_MAT, pts.length);
+      const m4 = new THREE.Matrix4();
+      pts.forEach(([x, z], i) => { m4.compose(new THREE.Vector3(x, T.heightAt(x, z), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6), new THREE.Vector3(scale, scale, scale)); im.setMatrixAt(i, m4); });
+      im.castShadow = true;
+      im.receiveShadow = true;
+      this.scene.add(im);
+    };
+    scatter(rockGeometry(w.palette.rock), L.mountains ? 50 : 25, 0.5);
+    w.palette.flowers.forEach((c) => scatter(flowerGeometry(c), 22, 0));
+    scatter(grassTuftGeometry(new THREE.Color(w.palette.grass).multiplyScalar(0.8).getStyle()), 160, 0);
+
+    // drifting clouds (lower and more of them in the sky world)
+    const cloudGeo = new Vox().box(0, 0, 0, 6, 1.2, 4, '#ffffff', false).box(1.5, 0.8, 0.5, 3.5, 1, 3, '#ffffff', false).box(-2, 0.4, -0.5, 3, 1, 2.5, '#f4f8ff', false).build();
+    const cloudMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
+    for (let k = 0; k < (L.islands ? 26 : 14); k++) {
+      const c = new THREE.Mesh(cloudGeo, cloudMat);
+      c.position.set(rng() * N, (L.islands ? 9 : 24) + rng() * 8, rng() * N);
+      c.scale.setScalar(0.8 + rng() * 1.2);
+      this.clouds.add(c);
+    }
+    this.scene.add(this.clouds);
+
+    // village houses
+    if (L.village) {
+      const [vx, vz] = L.village;
+      const spots: [number, number, string, string][] = [[-6, -5, '#e8d2a8', '#b03a2e'], [5, -6, '#d7ccc8', '#5d4037'], [-6, 5, '#fff3e0', '#1565c0'], [6, 5, '#e8d2a8', '#2e7d32']];
+      for (const [dx, dz, wall, roof] of spots) {
+        const h = house(wall, roof);
+        h.position.set(vx + dx, T.heightAt(vx + dx, vz + dz), vz + dz);
+        h.rotation.y = dz < 0 ? 0 : Math.PI;
+        this.scene.add(h);
+        this.boxes.push({ x0: vx + dx - 2.1, x1: vx + dx + 2.1, z0: vz + dz - 2.1, z1: vz + dz + 2.1 });
+      }
+      // a well in the middle
+      const well = new Vox().box(0, 0.5, 0, 1.6, 1, 1.6, '#8a8a8a').box(0, 0.98, 0, 1.2, 0.06, 1.2, '#3c78d8').box(-0.7, 1.6, 0, 0.15, 1.2, 0.15, '#6d4c41').box(0.7, 1.6, 0, 0.15, 1.2, 0.15, '#6d4c41').box(0, 2.25, 0, 1.8, 0.2, 1.0, '#b03a2e').mesh();
+      well.position.set(vx + 0.5, T.heightAt(vx, vz), vz + 0.5);
+      this.scene.add(well);
+      this.circles.push({ x: vx + 0.5, z: vz + 0.5, r: 1 });
+      // lanterns
+      for (const [dx, dz] of [[-3, 0], [3, 0], [0, -3]]) {
+        const l = new Vox().box(0, 1, 0, 0.12, 2, 0.12, '#3e2723').box(0, 2.1, 0, 0.35, 0.35, 0.35, '#ffd54f').mesh();
+        l.position.set(vx + dx + 0.5, T.heightAt(vx + dx, vz + dz), vz + dz + 0.5);
+        this.scene.add(l);
+      }
+    }
+    // farm: fences and crops
+    if (L.farm) {
+      const [fx, fz] = L.farm;
+      for (const [dx, dz, rot] of [[0, -5, 0], [0, 5, 0], [-5, 0, Math.PI / 2], [5, 0, Math.PI / 2]] as const) {
+        const f = fence(8);
+        f.position.set(fx + dx + 0.5, T.heightAt(fx, fz), fz + dz + 0.5);
+        f.rotation.y = rot;
+        if (!(dz === 5)) this.scene.add(f); // open side toward the village
+        if (dz !== 5) this.boxes.push(rot ? { x0: fx + dx + 0.3, x1: fx + dx + 0.7, z0: fz - 4, z1: fz + 5 } : { x0: fx - 4, x1: fx + 5, z0: fz + dz + 0.3, z1: fz + dz + 0.7 });
+      }
+      const crops = new Vox();
+      for (let i = -3; i <= 3; i += 2) for (let j = -3; j <= 2; j++) crops.box(i, 0.25, j, 0.3, 0.5, 0.3, j % 2 ? '#7cb342' : '#fb8c00');
+      const cm = crops.mesh();
+      cm.position.set(fx + 0.5 + 9, T.heightAt(fx + 9, fz), fz + 0.5);
+      this.scene.add(cm);
+      const barn = house('#c62828', '#5d4037', 5, 4);
+      barn.position.set(fx + 0.5, T.heightAt(fx, fz - 9), fz - 9);
+      this.scene.add(barn);
+      this.boxes.push({ x0: fx - 2.1, x1: fx + 3.1, z0: fz - 11.1, z1: fz - 6.9 });
+    }
+    // mine entrance
+    if (L.mine) {
+      const [mx, mz] = L.mine;
+      const m = new Vox().box(0, 1.6, 0, 4, 3.2, 1, '#5d4037').box(0, 1.3, 0.05, 2.2, 2.6, 1.02, '#111111').box(0, 3.3, 0, 4.4, 0.4, 1.2, '#6d4c41').mesh();
+      m.position.set(mx + 4, T.heightAt(mx + 4, mz - 3), mz - 3);
+      this.scene.add(m);
+      const rails = new Vox();
+      for (let k = 0; k < 6; k++) rails.box(0, 0.05, k * 0.8, 1.4, 0.1, 0.15, '#6d4c41');
+      rails.box(-0.5, 0.12, 2, 0.08, 0.08, 5, '#9e9e9e').box(0.5, 0.12, 2, 0.08, 0.08, 5, '#9e9e9e');
+      const rm = rails.mesh();
+      rm.position.set(mx + 4, T.heightAt(mx + 4, mz), mz - 2);
+      this.scene.add(rm);
+      const cart = new Vox().box(0, 0.5, 0, 1, 0.6, 1.2, '#795548').box(0, 0.85, 0, 0.8, 0.2, 1, '#5fe0d9').mesh();
+      cart.position.set(mx + 4, T.heightAt(mx + 4, mz + 1), mz + 1);
+      this.scene.add(cart);
+      this.circles.push({ x: mx + 4, z: mz + 1, r: 0.8 });
+    }
+    // castle walls and towers
+    if (L.castle) {
+      const [cx, cz] = L.castle;
+      const base = T.heightAt(cx, cz);
+      const wall = new Vox();
+      wall.box(0, 2, -7, 18, 4, 1, '#a59fb0').box(-9, 2, 0, 1, 4, 14, '#a59fb0').box(9, 2, 0, 1, 4, 14, '#a59fb0');
+      wall.box(-6, 2, 7, 7, 4, 1, '#a59fb0').box(6, 2, 7, 7, 4, 1, '#a59fb0');
+      for (let i = -8; i <= 8; i += 2) wall.box(i, 4.3, -7, 0.8, 0.6, 1, '#b8b2c2');
+      for (const [tx, tz] of [[-9, -7], [9, -7], [-9, 7], [9, 7]]) wall.box(tx, 3.5, tz, 2.4, 7, 2.4, '#9790a3').box(tx, 7.3, tz, 2.8, 0.6, 2.8, '#7e57c2');
+      wall.box(0, 4, -4, 6, 8, 4, '#b8b2c2').box(0, 8.4, -4, 6.6, 0.8, 4.6, '#7e57c2').box(0, 9.5, -4, 0.1, 1.6, 0.1, '#5d4037').box(0.5, 10, -4, 0.9, 0.6, 0.05, '#e53935');
+      const wm = wall.mesh();
+      wm.position.set(cx + 0.5, base, cz + 0.5);
+      this.scene.add(wm);
+      this.boxes.push({ x0: cx - 9.5, x1: cx + 10.5, z0: cz - 7.5, z1: cz - 6.5 }, { x0: cx - 9.5, x1: cx - 8.5, z0: cz - 7, z1: cz + 8 }, { x0: cx + 9.5, x1: cx + 10.5, z0: cz - 7, z1: cz + 8 });
+      this.boxes.push({ x0: cx - 9.5, x1: cx - 2, z0: cz + 7, z1: cz + 8 }, { x0: cx + 3, x1: cx + 10.5, z0: cz + 7, z1: cz + 8 }, { x0: cx - 2.5, x1: cx + 3.5, z0: cz - 6, z1: cz - 1.5 });
+    }
+  }
+
+  private makeStars(): THREE.Points {
+    const pos = new Float32Array(400 * 3);
+    for (let i = 0; i < 400; i++) {
+      const a = Math.random() * Math.PI * 2, b = Math.random() * 0.45 + 0.1;
+      pos.set([N / 2 + Math.cos(a) * Math.cos(b) * 90, 60 + Math.sin(b) * 60, N / 2 + Math.sin(a) * Math.cos(b) * 90], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ffffff', size: 0.8, fog: false, transparent: true, opacity: 0 }));
+    this.scene.add(p);
+    return p;
+  }
+
+  private makeFireflies(): THREE.Points {
+    const pos = new Float32Array(80 * 3);
+    for (let i = 0; i < 80; i++) {
+      const x = 8 + Math.random() * (N - 16), z = 8 + Math.random() * (N - 16);
+      pos.set([x, this.terrain.heightAt(x, z) + 0.6 + Math.random() * 1.5, z], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ color: '#fff59d', size: 0.18, transparent: true, opacity: 0 }));
+    this.scene.add(p);
+    return p;
+  }
+
+  // ------------------------------------------------------------ entities
+  private addEnt(e: Ent) {
+    this.ents.push(e);
+    this.scene.add(e.obj);
+    if (e.solid) this.circles.push({ x: e.x, z: e.z, r: e.r });
+    return e;
+  }
+
+  private spawnNpcs() {
+    for (const n of this.opts.world.npcs) {
+      if (n.role === 'boss') continue;
+      const [x, z] = n.pos;
+      const rig = new Humanoid({ skin: n.look.skin, hair: n.look.hair, shirt: n.look.shirt, pants: n.look.pants, hat: n.look.hat }, n.id === 'pixi' ? 0.75 : 1);
+      rig.root.position.set(x + 0.5, this.terrain.heightAt(x, z), z + 0.5);
+      rig.root.rotation.y = Math.atan2(this.pos.x - x, this.pos.z - z);
+      const label = textSprite(n.name);
+      label.position.y = n.id === 'pixi' ? 2.9 : 2.45;
+      rig.root.add(label);
+      const mk = marker('#ffd54f', '!');
+      mk.position.y = n.id === 'pixi' ? 3.5 : 3.05;
+      mk.visible = false;
+      rig.root.add(mk);
+      this.addEnt({ id: 'npc_' + n.id, kind: 'npc', npcId: n.id, obj: rig.root, x: x + 0.5, z: z + 0.5, r: 0.5, solid: true, rig, mark: mk });
+    }
+  }
+
+  setNpcMarker(npcId: string, m: '!' | '?' | '✓' | null) {
+    const e = this.ents.find((x) => x.npcId === npcId);
+    if (!e?.mark) return;
+    if (!m) { e.mark.visible = false; return; }
+    const fresh = marker(m === '✓' ? '#81c784' : m === '?' ? '#90caf9' : '#ffd54f', m);
+    fresh.position.copy(e.mark.position);
+    e.obj.remove(e.mark);
+    e.obj.add(fresh);
+    e.mark = fresh;
+  }
+
+  private rng = (() => { let s = 4242; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+
+  private spawnAnimalsAndLearnables(list: Learnable[]) {
+    for (const l of list) this.spawnLearnable(l);
+  }
+
+  spawnLearnable(l: Learnable) {
+    const spot = this.landSpot(this.rng, (x, z) => this.nearPlace(x, z) || (this.terrain as Terrain & { paths: Set<number> }).paths.has(tIdx(x, z)));
+    if (!spot) return;
+    const [x, z] = spot;
+    const y = this.terrain.heightAt(x, z);
+    if (l.kind === 'animal') {
+      const a = new Animal(l.itemId);
+      a.root.position.set(x, y, z);
+      a.root.rotation.y = this.rng() * 6;
+      const mk = marker('#90caf9', '?');
+      mk.position.y = 1.9 / a.spec.size;
+      a.root.add(mk);
+      this.addEnt({ id: l.id, kind: 'animal', itemId: l.itemId, obj: a.root, x, z, r: 0.5, solid: false, animal: a, mark: mk, home: { x, z }, target: null, wait: 1 + this.rng() * 3 });
+    } else if (l.kind === 'block') {
+      const g = new THREE.Group();
+      g.add(iconBlock(l.icon, 1));
+      const mk = marker('#90caf9', '?');
+      mk.position.y = 1.6;
+      g.add(mk);
+      g.position.set(x, y, z);
+      this.addEnt({ id: l.id, kind: 'block', itemId: l.itemId, obj: g, x, z, r: 0.6, solid: true, mark: mk });
+    } else if (l.kind === 'flower') {
+      const m = new THREE.Mesh(flowerGeometry(l.color ?? '#e53935'), VOX_MAT);
+      m.scale.setScalar(2.2);
+      const g = new THREE.Group();
+      g.add(m);
+      const mk = marker('#90caf9', '?');
+      mk.position.y = 1.6;
+      g.add(mk);
+      g.position.set(x, y, z);
+      this.addEnt({ id: l.id, kind: 'flower', itemId: l.itemId, obj: g, x, z, r: 0.4, solid: false, mark: mk });
+    } else {
+      const c = crystal(l.icon);
+      c.root.position.set(x, y, z);
+      this.addEnt({ id: l.id, kind: 'crystal', itemId: l.itemId, obj: c.root, x, z, r: 0.5, solid: true, spin: c.spin });
+    }
+  }
+
+  private spawnChests(opened: string[]) {
+    let s = this.opts.world.stage * 77 + 5;
+    const rng = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let k = 0; k < 6; k++) {
+      const spot = this.landSpot(rng, (x, z) => this.nearPlace(x, z));
+      if (!spot) continue;
+      const [x, z] = spot;
+      const c = chest();
+      c.root.position.set(x, this.terrain.heightAt(x, z), z);
+      c.root.rotation.y = rng() * 6;
+      const id = `chest_${this.opts.world.id}_${k}`;
+      const isOpen = opened.includes(id);
+      if (isOpen) c.lid.rotation.x = -1.9;
+      this.addEnt({ id, kind: 'chest', obj: c.root, x, z, r: 0.6, solid: true, lid: c.lid, opened: isOpen });
+    }
+    // the daily review chest next to the spawn point
+    const [sx, sz] = this.opts.world.layout.spawn;
+    const rc = chest();
+    rc.root.position.set(sx - 3.5, this.terrain.heightAt(sx - 4, sz - 2), sz - 1.5);
+    const glow = new THREE.PointLight('#ffd54f', 2, 4);
+    glow.position.y = 1;
+    rc.root.add(glow);
+    const mk = marker('#ffd54f', '★');
+    mk.position.y = 1.4;
+    rc.root.add(mk);
+    this.addEnt({ id: 'review_chest', kind: 'review', obj: rc.root, x: sx - 3.5, z: sz - 1.5, r: 0.6, solid: true, lid: rc.lid, mark: mk });
+  }
+
+  setReviewChest(available: boolean) {
+    const e = this.ents.find((x) => x.id === 'review_chest');
+    if (!e) return;
+    e.opened = !available;
+    if (e.mark) e.mark.visible = available;
+    if (e.lid) e.lid.rotation.x = available ? 0 : -1.9;
+  }
+
+  private buildArena(gateOpen: boolean, bossDone: boolean) {
+    const [ax, az] = this.opts.world.layout.arena;
+    const y = this.terrain.heightAt(ax, az);
+    // ring of stone pillars with a gap to the south
+    const ring = new Vox();
+    for (let a = 0; a < 24; a++) {
+      const ang = (a / 24) * Math.PI * 2;
+      if (Math.abs(ang - Math.PI / 2) < 0.4) continue;
+      const px = Math.cos(ang) * 6.5, pz = Math.sin(ang) * 6.5;
+      ring.box(px, 1, pz, 1, 2, 1, '#7d7d7d');
+      this.circles.push({ x: ax + 0.5 + px, z: az + 0.5 + pz, r: 0.7 });
+    }
+    const rm = ring.mesh();
+    rm.position.set(ax + 0.5, y, az + 0.5);
+    this.scene.add(rm);
+    const g = gateModel();
+    g.root.position.set(ax + 0.5, y, az + 0.5 + 6.5);
+    this.scene.add(g.root);
+    this.gate = { bars: g.bars, open: false };
+    this.ents.push({ id: 'gate', kind: 'gate', obj: g.root, x: ax + 0.5, z: az + 7, r: 1.5, solid: false });
+    this.boxes.push({ x0: ax - 2.5, x1: ax + 3.5, z0: az + 6.6, z1: az + 7.4 });
+    if (gateOpen) this.openGate(true);
+    // the boss
+    const w = this.opts.world;
+    const rig = new Humanoid({ skin: w.boss.color, hair: new THREE.Color(w.boss.color).multiplyScalar(0.6).getStyle(), shirt: w.boss.color, pants: new THREE.Color(w.boss.color).multiplyScalar(0.7).getStyle(), hat: w.id === 'w5' ? 'crown' : w.id === 'w4' ? 'wizard' : undefined }, 2.4);
+    rig.root.position.set(ax + 0.5, y, az + 0.5 - 1);
+    const label = textSprite(w.boss.name, { bg: 'rgba(74,20,140,0.75)' });
+    label.position.y = 2.9;
+    rig.root.add(label);
+    this.boss = this.addEnt({ id: 'boss', kind: 'boss', obj: rig.root, x: ax + 0.5, z: az - 0.5, r: 1.2, solid: true, rig });
+    if (bossDone) this.defeatBoss(true);
+  }
+
+  openGate(instant = false) {
+    if (!this.gate || this.gate.open) return;
+    this.gate.open = true;
+    const b = this.boxes.findIndex((x) => x.z0 > this.opts.world.layout.arena[1] + 6);
+    if (b >= 0) this.boxes.splice(b, 1);
+    if (instant) this.gate.bars.position.y = -4;
+  }
+
+  defeatBoss(instant = false) {
+    if (!this.boss) return;
+    const b = this.boss;
+    if (!instant) this.burst(b.x, this.terrain.heightAt(b.x, b.z) + 2, b.z, '#ffd54f', 80);
+    b.removed = true;
+    this.scene.remove(b.obj);
+    this.circles = this.circles.filter((c) => !(c.x === b.x && c.z === b.z));
+    const [ax, az] = this.opts.world.layout.arena;
+    const p = portalModel();
+    p.root.position.set(ax + 0.5, this.terrain.heightAt(ax, az), az - 2);
+    this.scene.add(p.root);
+    this.portal = p;
+    this.ents.push({ id: 'portal', kind: 'portal', obj: p.root, x: ax + 0.5, z: az - 2, r: 1.5, solid: false });
+    this.openGate(instant);
+  }
+
+  bossHit() {
+    if (!this.boss?.rig) return;
+    this.boss.rig.play('sad', 0.6);
+    this.burst(this.boss.x, this.terrain.heightAt(this.boss.x, this.boss.z) + 3, this.boss.z, '#ffffff', 25);
+  }
+
+  /** Collectibles for a quest step (apples, flowers, letters...). Decoys teach by contrast. */
+  spawnCollectibles(tag: string, model: string, n: number, decoys: string[] = []) {
+    this.removeCollectibles(tag);
+    const models = model.startsWith('letters:') ? model.slice(8).split('').map((ch) => 'letter:' + ch) : Array(n).fill(model);
+    const all = [...models.map((m) => ({ m, tag })), ...decoys.map((m) => ({ m, tag: 'decoy:' + tag }))];
+    for (const { m, tag: tg } of all) {
+      const spot = this.landSpot(this.rng, (x, z) => Math.hypot(x - this.pos.x, z - this.pos.z) > 30);
+      if (!spot) continue;
+      const [x, z] = spot;
+      const g = new THREE.Group();
+      g.add(collectible(m));
+      const glow = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 16), new THREE.MeshBasicMaterial({ color: '#fff59d', side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.y = 0.05;
+      g.add(glow);
+      g.position.set(x, this.terrain.heightAt(x, z), z);
+      this.addEnt({ id: `col_${tg}_${Math.random().toString(36).slice(2, 7)}`, kind: 'collect', tag: tg, model: m, obj: g, x, z, r: 0.4, solid: false, baseY: g.position.y });
+    }
+  }
+
+  removeCollectibles(tag: string) {
+    for (const e of this.ents) if (e.kind === 'collect' && (e.tag === tag || e.tag === 'decoy:' + tag)) this.removeEnt(e.id, false);
+  }
+
+  countCollectibles(tag: string) {
+    return this.ents.filter((e) => e.kind === 'collect' && e.tag === tag && !e.removed).length;
+  }
+
+  removeEnt(id: string, burst = true) {
+    const e = this.ents.find((x) => x.id === id);
+    if (!e || e.removed) return;
+    e.removed = true;
+    if (burst) this.burst(e.x, this.terrain.heightAt(e.x, e.z) + 1, e.z, '#7fd8ff', 30);
+    this.scene.remove(e.obj);
+    if (e.solid) this.circles = this.circles.filter((c) => !(c.x === e.x && c.z === e.z));
+    this.ents = this.ents.filter((x) => x !== e);
+    if (this.near === e) { this.near = null; this.opts.onNear(null); }
+  }
+
+  openChest(id: string) {
+    const e = this.ents.find((x) => x.id === id);
+    if (!e?.lid) return;
+    e.opened = true;
+    if (e.mark) e.mark.visible = false;
+    const lid = e.lid;
+    const t0 = performance.now();
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / 500);
+      lid.rotation.x = -1.9 * k;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    step();
+    this.burst(e.x, this.terrain.heightAt(e.x, e.z) + 1, e.z, '#ffd54f', 50);
+  }
+
+  /** An animal or object reacts to an answer. */
+  react(id: string, good: boolean) {
+    const e = this.ents.find((x) => x.id === id);
+    if (!e) return;
+    const y = this.terrain.heightAt(e.x, e.z);
+    if (good) {
+      this.burst(e.x, y + 1.2, e.z, '#ff8fb1', 18);
+      if (e.animal) e.animal.hop = 0.6;
+      if (e.mark) e.mark.visible = false;
+    } else {
+      this.burst(e.x, y + 1.2, e.z, '#9e9e9e', 8);
+    }
+  }
+
+  setMarkerVisible(id: string, v: boolean) {
+    const e = this.ents.find((x) => x.id === id);
+    if (e?.mark) e.mark.visible = v;
+  }
+
+  playerAnim(a: 'happy' | 'sad' | 'pickup' | 'tool' | 'reward') {
+    this.player.play(a, a === 'happy' ? 1.1 : a === 'reward' ? 1.4 : a === 'sad' ? 0.9 : 0.6);
+    if (a === 'happy' || a === 'reward') this.burst(this.pos.x, this.pos.y + 2.2, this.pos.z, '#ffd54f', 24);
+  }
+
+  setEquipment(eq: Partial<Record<string, string>>, ability: GameOptions['ability']) {
+    this.player.setGear(eq);
+    this.opts.ability = ability;
+  }
+
+  burst(x: number, y: number, z: number, color: string, n = 20) {
+    const c = new THREE.Color(color);
+    for (let i = 0; i < n && this.parts.length < 300; i++)
+      this.parts.push({ p: new THREE.Vector3(x, y, z), v: new THREE.Vector3((Math.random() - 0.5) * 5, Math.random() * 5 + 1, (Math.random() - 0.5) * 5), life: 0.9 + Math.random() * 0.5, c, s: 0.6 + Math.random() * 0.8 });
+  }
+
+  // ------------------------------------------------------------ input
+  private onKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (e.type === 'keydown') {
+      if (this.paused) return;
+      this.keys.add(k);
+      if (k === ' ') { e.preventDefault(); this.jump(); }
+      if (k === 'e' || k === 'enter') this.interact();
+    } else this.keys.delete(k);
+  };
+
+  private bindInput() {
+    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keyup', this.onKey);
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => {
+      if (this.drag) return;
+      this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!this.drag || e.pointerId !== this.drag.id) return;
+      this.yaw -= (e.clientX - this.drag.x) * 0.006;
+      this.pitch = Math.max(0.1, Math.min(1.2, this.pitch + (e.clientY - this.drag.y) * 0.004));
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+    });
+    const up = (e: PointerEvent) => { if (this.drag?.id === e.pointerId) this.drag = null; };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.dist = Math.max(3.5, Math.min(14, this.dist + e.deltaY * 0.01)); }, { passive: false });
+  }
+
+  setTouchMove(x: number, y: number) { this.touchMove = { x, y }; }
+  setTouchRun(v: boolean) { this.touchRun = v; }
+  rotateCamera(dx: number, dy: number) {
+    this.yaw -= dx * 0.008;
+    this.pitch = Math.max(0.1, Math.min(1.2, this.pitch + dy * 0.005));
+  }
+
+  jump() {
+    if (this.paused || !this.grounded) return;
+    this.vel.y = 8.3 * this.opts.ability.jump;
+    this.grounded = false;
+  }
+
+  interact() {
+    if (this.paused || !this.near) return;
+    const e = this.near;
+    // face it
+    this.facing = Math.atan2(e.x - this.pos.x, e.z - this.pos.z);
+    if (e.rig) e.rig.root.rotation.y = Math.atan2(this.pos.x - e.x, this.pos.z - e.z);
+    if (e.animal) e.obj.rotation.y = Math.atan2(this.pos.x - e.x, this.pos.z - e.z);
+    if (e.kind === 'crystal' || e.kind === 'block') this.player.play('tool', 0.5);
+    if (e.kind === 'collect') this.player.play('pickup', 0.6);
+    this.opts.onInteract({ id: e.id, kind: e.kind, itemId: e.itemId, npcId: e.npcId, tag: e.tag, model: e.model });
+  }
+
+  setPaused(p: boolean) {
+    this.paused = p;
+    if (p) { this.keys.clear(); this.touchMove = { x: 0, y: 0 }; }
+  }
+
+  // ------------------------------------------------------------ physics
+  private blocked(x: number, z: number, y: number, step: number): boolean {
+    const r = 0.3;
+    for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
+      if (this.terrain.heightAt(x + dx, z + dz) > y + step) return true;
+    }
+    for (const c of this.circles) if (Math.hypot(c.x - x, c.z - z) < c.r + r) return true;
+    for (const b of this.boxes) if (x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) return true;
+    return false;
+  }
+
+  private groundUnder(x: number, z: number) {
+    const r = 0.28;
+    let g = 0;
+    for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, 0]]) g = Math.max(g, this.terrain.heightAt(x + dx, z + dz));
+    return g;
+  }
+
+  private step(dt: number) {
+    let ix = 0, iz = 0;
+    if (!this.paused) {
+      if (this.keys.has('w') || this.keys.has('arrowup')) iz += 1;
+      if (this.keys.has('s') || this.keys.has('arrowdown')) iz -= 1;
+      if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;
+      if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
+      ix += this.touchMove.x;
+      iz += this.touchMove.y;
+    }
+    const mag = Math.min(1, Math.hypot(ix, iz));
+    const run = this.keys.has('shift') || this.touchRun;
+    const inWater = this.terrain.isWater(this.pos.x, this.pos.z) && this.pos.y < WATER;
+    const speed = (run ? 6.8 : 4.2) * this.opts.ability.speed * (inWater ? 0.6 : 1);
+    let mx = 0, mz = 0;
+    if (mag > 0.05) {
+      const a = Math.atan2(ix, iz);
+      const ang = this.yaw + Math.PI + a;
+      mx = Math.sin(ang) * speed * mag;
+      mz = Math.cos(ang) * speed * mag;
+      const target = Math.atan2(mx, mz);
+      let d = target - this.facing;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.facing += d * Math.min(1, dt * 12);
+    }
+    this.vel.x += (mx - this.vel.x) * Math.min(1, dt * 12);
+    this.vel.z += (mz - this.vel.z) * Math.min(1, dt * 12);
+    const stepUp = this.grounded ? 1.05 : 0.15;
+    const nx = this.pos.x + this.vel.x * dt;
+    if (!this.blocked(nx, this.pos.z, this.pos.y, stepUp)) this.pos.x = nx;
+    else this.vel.x = 0;
+    const nz = this.pos.z + this.vel.z * dt;
+    if (!this.blocked(this.pos.x, nz, this.pos.y, stepUp)) this.pos.z = nz;
+    else this.vel.z = 0;
+    this.pos.x = Math.max(1.5, Math.min(N - 1.5, this.pos.x));
+    this.pos.z = Math.max(1.5, Math.min(N - 1.5, this.pos.z));
+    // vertical
+    const ground = this.groundUnder(this.pos.x, this.pos.z);
+    if (this.grounded && ground > this.pos.y && ground - this.pos.y <= 1.05) this.pos.y = ground; // auto step up
+    this.vel.y -= 25 * dt;
+    this.pos.y += this.vel.y * dt;
+    if (this.pos.y <= ground) {
+      this.pos.y = ground;
+      this.vel.y = 0;
+      this.grounded = true;
+    } else if (this.pos.y > ground + 0.05) this.grounded = false;
+    if (inWater && mag > 0.1 && Math.random() < 0.15) this.burst(this.pos.x, WATER, this.pos.z, '#bbdefb', 2);
+
+    this.player.root.position.copy(this.pos);
+    this.player.root.rotation.y = this.player.anim === 'happy' ? this.player.root.rotation.y : this.facing;
+    this.player.update(dt, mag * (run ? 1 : 0.5), this.grounded);
+  }
+
+  private updateCamera(dt: number) {
+    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.6, this.pos.z);
+    const cp = Math.cos(this.pitch);
+    const want = new THREE.Vector3(target.x + Math.sin(this.yaw) * this.dist * cp, target.y + Math.sin(this.pitch) * this.dist, target.z + Math.cos(this.yaw) * this.dist * cp);
+    const gh = this.terrain.heightAt(want.x, want.z) + 0.8;
+    if (want.y < gh) want.y = gh;
+    this.camera.position.lerp(want, Math.min(1, dt * 8));
+    this.camera.lookAt(target);
+  }
+
+  private updateEnts(dt: number, t: number) {
+    let best: Ent | null = null;
+    let bestD = 99;
+    for (const e of this.ents) {
+      if (e.removed) continue;
+      const d = Math.hypot(e.x - this.pos.x, e.z - this.pos.z);
+      const reach = e.kind === 'collect' ? this.opts.ability.pickup + 0.6 : e.kind === 'gate' || e.kind === 'portal' || e.kind === 'boss' ? 3 : e.r + 1.6;
+      const usable = !(e.kind === 'chest' && e.opened) && !(e.kind === 'review' && e.opened) && !(e.kind === 'gate' && this.gate?.open);
+      if (usable && d < reach && d < bestD) { best = e; bestD = d; }
+      if (e.spin) e.spin.rotation.y += dt * 1.2, (e.spin.position.y = 1.55 + Math.sin(t * 2 + e.x) * 0.08);
+      if (e.mark) e.mark.position.y += Math.sin(t * 3 + e.z) * 0.002;
+      if (e.kind === 'collect') {
+        e.obj.rotation.y += dt * 1.5;
+        e.obj.position.y = (e.baseY ?? 0) + 0.15 + Math.sin(t * 3 + e.x) * 0.1;
+        // auto pickup with a good backpack, otherwise press E
+        if (d < this.opts.ability.pickup && this.opts.ability.pickup > 1.5 && !this.paused) { this.near = e; this.interact(); }
+      }
+      if (e.rig && e.kind === 'npc') {
+        if (d < 5 && e.rig.anim !== 'talk') {
+          const want = Math.atan2(this.pos.x - e.x, this.pos.z - e.z);
+          e.rig.root.rotation.y += (want - e.rig.root.rotation.y) * Math.min(1, dt * 4);
+          if (d < 4 && Math.random() < 0.004) e.rig.play('wave', 1.2);
+        }
+        e.rig.update(dt, 0, true);
+        if (e.npcId === 'pixi') e.obj.position.y = this.terrain.heightAt(e.x, e.z) + 0.3 + Math.sin(t * 2) * 0.15;
+      }
+      if (e.kind === 'boss' && e.rig) { e.rig.update(dt, 0, true); e.obj.position.y = this.terrain.heightAt(e.x, e.z) + Math.sin(t * 1.5) * 0.1; }
+      if (e.animal) this.wander(e, dt, d);
+    }
+    if (best !== this.near) {
+      this.near = best;
+      this.opts.onNear(best ? { id: best.id, kind: best.kind, itemId: best.itemId, npcId: best.npcId, tag: best.tag, model: best.model } : null);
+    }
+    if (this.gate?.open && this.gate.bars.position.y > -4) this.gate.bars.position.y -= dt * 3;
+    if (this.portal) { this.portal.swirl.rotation.z += dt; (this.portal.swirl.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(t * 3) * 0.15; }
+  }
+
+  private wander(e: Ent, dt: number, dPlayer: number) {
+    const a = e.animal!;
+    let moving = false;
+    if (dPlayer < 2.6 || this.paused) {
+      e.target = null;
+    } else if (e.wait! > 0) {
+      e.wait! -= dt;
+    } else if (!e.target) {
+      const ang = Math.random() * Math.PI * 2, r = Math.random() * 5;
+      e.target = { x: e.home!.x + Math.cos(ang) * r, z: e.home!.z + Math.sin(ang) * r };
+    } else {
+      const dx = e.target.x - e.x, dz = e.target.z - e.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.2) { e.target = null; e.wait = 1.5 + Math.random() * 4; }
+      else {
+        const sp = (a.spec.type === 'flyer' ? 1.4 : 1) * dt;
+        const nx = e.x + (dx / d) * sp, nz = e.z + (dz / d) * sp;
+        const hNow = this.terrain.heightAt(e.x, e.z), hNew = this.terrain.heightAt(nx, nz);
+        if (Math.abs(hNew - hNow) > 1 || this.terrain.isWater(nx, nz) || Math.hypot(nx - this.pos.x, nz - this.pos.z) < 1) { e.target = null; e.wait = 1; }
+        else {
+          e.x = nx; e.z = nz;
+          e.obj.rotation.y = Math.atan2(dx, dz);
+          moving = true;
+        }
+      }
+    }
+    const fly = a.spec.type === 'flyer' ? 1.2 : 0;
+    const hop = a.hop > 0 ? Math.sin((0.6 - a.hop) / 0.6 * Math.PI) * 0.6 : 0;
+    e.obj.position.set(e.x, this.terrain.heightAt(e.x, e.z) + fly + hop, e.z);
+    a.update(dt, moving);
+  }
+
+  private updateParticles(dt: number) {
+    const m4 = new THREE.Matrix4();
+    let n = 0;
+    this.parts = this.parts.filter((p) => (p.life -= dt) > 0);
+    for (const p of this.parts) {
+      p.v.y -= 9 * dt;
+      p.p.addScaledVector(p.v, dt);
+      const s = p.s * Math.min(1, p.life * 2);
+      m4.compose(p.p, new THREE.Quaternion(), new THREE.Vector3(s, s, s));
+      this.particles.setMatrixAt(n, m4);
+      this.particles.setColorAt(n, p.c);
+      n++;
+    }
+    this.particles.count = n;
+    this.particles.instanceMatrix.needsUpdate = true;
+    if (this.particles.instanceColor) this.particles.instanceColor.needsUpdate = true;
+  }
+
+  private updateSky(dt: number, t: number) {
+    this.time = (this.time + dt / 420) % 1; // a full day every 7 minutes
+    const sunAng = (this.time - 0.25) * Math.PI * 2; // 0.25 = sunrise, 0.5 = noon
+    // daylight 0..1 from the sun's height; never fully dark, for children
+    const k = Math.max(0.22, Math.min(1, Math.sin(sunAng) * 1.6 + 0.35));
+    const sky = this.skyNight.clone().lerp(this.skyDay, k);
+    (this.scene.background as THREE.Color).copy(sky);
+    (this.scene.fog as THREE.Fog).color.copy(sky);
+    this.sun.intensity = 0.4 + 1.9 * k;
+    this.sun.color.set(k < 0.5 ? '#9fb4ff' : '#fff4d6');
+    this.hemi.intensity = 0.55 + 0.6 * k;
+    const sx = Math.cos(sunAng) * 40, sy = 25 + Math.abs(Math.sin(sunAng)) * 30;
+    this.sun.position.set(this.pos.x + sx, this.pos.y + sy, this.pos.z + 18);
+    this.sun.target.position.copy(this.pos);
+    (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, 0.9 - k * 1.6);
+    (this.fireflies.material as THREE.PointsMaterial).opacity = Math.max(0, 0.9 - k * 1.5) * (0.6 + Math.sin(t * 4) * 0.4);
+    if (this.water) ((this.water.material as THREE.MeshLambertMaterial).map as THREE.Texture).offset.set(t * 0.02, t * 0.013);
+    for (const c of this.clouds.children) { c.position.x += dt * 0.6; if (c.position.x > N + 10) c.position.x = -10; }
+  }
+
+  isNight() {
+    return (this.scene.background as THREE.Color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    const t = now / 1000;
+    this.step(dt);
+    this.updateEnts(dt, t);
+    this.updateParticles(dt);
+    this.updateSky(dt, t);
+    this.updateCamera(dt);
+    this.renderer.render(this.scene, this.camera);
+    // automatic low-graphics mode for slow computers
+    if (!this.qualityChecked) {
+      this.frameTimes.push(dt);
+      if (this.frameTimes.length > 150) {
+        this.qualityChecked = true;
+        const avg = this.frameTimes.slice(30).reduce((a, b) => a + b, 0) / (this.frameTimes.length - 30);
+        if (avg > 0.034 && this.opts.quality === 'high') {
+          this.opts.quality = 'low';
+          this.setQuality('low');
+          this.opts.onQuality?.('low');
+        }
+      }
+    }
+  };
+
+  resize = () => {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  };
+
+  /** Where an entity is on the screen (for the floating arrow to the quest target). */
+  screenDir(x: number, z: number) {
+    const v = new THREE.Vector3(x, this.terrain.heightAt(x, z) + 1, z).project(this.camera);
+    return { x: v.x, y: v.y, behind: v.z > 1, dist: Math.hypot(x - this.pos.x, z - this.pos.z) };
+  }
+
+  findEnt(pred: (e: EntInfo) => boolean): { x: number; z: number } | null {
+    let best: Ent | null = null;
+    let bd = 1e9;
+    for (const e of this.ents) {
+      if (e.removed || !pred(e)) continue;
+      const d = Math.hypot(e.x - this.pos.x, e.z - this.pos.z);
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best ? { x: best.x, z: best.z } : null;
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('resize', this.resize);
+    window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keyup', this.onKey);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose?.();
+    });
+  }
+}

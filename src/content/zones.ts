@@ -1,5 +1,5 @@
 import type { Unit, Zone } from './types';
-import { LETTER_ORDER } from './words';
+import { LETTER_ORDER, RHYMES } from './words';
 import { SENTENCE_GROUPS } from './sentences';
 import { STORIES, DIALOGUES, RIDDLES } from './stories';
 
@@ -30,6 +30,7 @@ export const ZONES: Zone[] = [
       unit('f3', 'אותיות היער', 'בונים גשר על הנחל', '🌿', letters(lo.slice(12, 18)), L, { icon: '🎒', en: 'bag', he: 'תיק' }),
       unit('f4', 'כל האותיות', 'מגיעים לעץ הזקן', '🌳', letters(lo.slice(18)), L, { icon: '🗝️', en: 'old key', he: 'מפתח עתיק' }),
       unit('f5', 'דברים ביער', 'מוצאים את שער הכפר', '🍄', ids('tree leaf flower sun moon star cloud rain mushroom grass'), W, { icon: '🔦', en: 'flashlight', he: 'פנס' }),
+      unit('f6', 'חרוזים', 'שרים עם ציפורי היער', '🎵', RHYMES.map((r) => r[0]), ['rhyme'], { icon: '🎶', en: 'flute', he: 'חליל' }),
     ],
   },
   {
@@ -43,6 +44,10 @@ export const ZONES: Zone[] = [
       unit('v3', 'צבעים', 'צובעים את בתי הכפר', '🎨', ids('c_red c_blue c_green c_yellow c_orange c_purple c_pink c_brown c_black c_white c_gray'), W, { icon: '🖌️', en: 'paintbrush', he: 'מכחול' }),
       unit('v4', 'בבית', 'מרהטים את הבית של לונה', '🏠', ids('house door window bed chair ball book cup bag hat'), W, { icon: '🛋️', en: 'sofa', he: 'ספה' }),
       unit('v5', 'עוד חפצים', 'מתקנים את העגלה', '🚲', ids('box key clock lamp pen phone car bike shoe shirt'), W, { icon: '🛒', en: 'cart', he: 'עגלה' }),
+      unit('v6', 'צורות', 'בונים שלטים לכפר', '🔺', ids('circle square triangle rectangle heart'), W, { icon: '🪧', en: 'sign', he: 'שלט' }),
+      unit('v7', 'בגדים', 'מתלבשים לפסטיבל', '👗', ids('dress pants socks coat scarf gloves glasses'), W, { icon: '👒', en: 'sun hat', he: 'כובע שמש' }),
+      unit('v8', 'צעצועים', 'מסדרים את חנות הצעצועים', '🧸', ids('doll teddy_bear kite yo-yo robot balloon puzzle drum'), W, { icon: '🪀', en: 'toy', he: 'צעצוע' }),
+      unit('v9', 'בית הספר', 'עוזרים למורה בכיתה', '✏️', ids('pencil ruler scissors notebook crayon computer'), W, { icon: '🎓', en: 'cap', he: 'כובע סיום' }),
     ],
   },
   {
@@ -55,6 +60,9 @@ export const ZONES: Zone[] = [
       unit('fa2', 'פירות', 'קוטפים פירות במטע', '🍎', ids('apple banana orange grapes strawberry cherry pear watermelon lemon peach'), [...W, 'riddle'], { icon: '🧺', en: 'basket', he: 'סל' }),
       unit('fa3', 'אוכל', 'מכינים ארוחה לחיות', '🍞', ids('bread cheese egg milk water cake carrot corn'), [...W, 'riddle'], { icon: '🥄', en: 'spoon', he: 'כף' }),
       unit('fa4', 'עוד אוכל', 'מאכילים את כל החווה', '🍕', ids('potato cookie pizza juice honey soup'), W, { icon: '🌾', en: 'wheat', he: 'חיטה' }),
+      unit('fa5', 'ירקות', 'שותלים גינת ירק', '🥕', ids('tomato cucumber onion pepper lettuce broccoli'), W, { icon: '🌱', en: 'seeds', he: 'זרעים' }),
+      unit('fa6', 'ארוחות ומשקאות', 'מכינים ארוחה לאיכר', '🥞', ids('tea rice ice_cream breakfast lunch dinner'), W, { icon: '🧺', en: 'picnic basket', he: 'סל פיקניק' }),
+      unit('fa7', 'כלי מטבח', 'עורכים את השולחן', '🍽️', ids('spoon fork knife plate bowl bottle'), W, { icon: '🫖', en: 'teapot', he: 'קומקום' }),
     ],
   },
   {
@@ -67,6 +75,7 @@ export const ZONES: Zone[] = [
       unit('m2', 'עוד כלים', 'מדליקים את המנהרה', '🏮', ids('bucket ladder rope lantern magnet map compass'), W, { icon: '🏮', en: 'lantern', he: 'פנס' }),
       unit('m3', 'חומרים', 'כורים אבנים ומתכות', '🪨', ids('stone wood dirt sand coal iron'), W, { icon: '⚒️', en: 'tools', he: 'כלים' }),
       unit('m4', 'אוצרות', 'מוצאים את היהלום הראשון', '💎', ids('gold diamond brick glass wool ice'), [...W, 'riddle'], { icon: '💎', en: 'diamond', he: 'יהלום' }),
+      unit('m5', 'סופרים עד 100', 'סופרים את האוצר', '💯', ids('n30 n40 n50 n60 n70 n80 n90 n100'), W, { icon: '🪙', en: 'gold coin', he: 'מטבע זהב' }),
     ],
   },
   {
@@ -80,6 +89,8 @@ export const ZONES: Zone[] = [
       unit('l3', 'פעולות 3', 'משחקים על החוף', '🎮', ids('cook play look listen throw ride laugh wash'), W, { icon: '🏐', en: 'beach ball', he: 'כדור חוף' }),
       unit('l4', 'מקומות', 'מציירים מפה של העולם', '🗺️', ids('lake forest village farm mountain castle sea beach school island bridge road city shop'), W, { icon: '🧭', en: 'compass', he: 'מצפן' }),
       unit('l5', 'חיות הבר', 'פוגשים את חיות האגם', '🐸', ids('fish frog fox bear wolf owl turtle snake lion monkey elephant butterfly spider bat whale bird'), [...W, 'riddle'], { icon: '🔭', en: 'telescope', he: 'משקפת' }),
+      unit('l6', 'חיות ים וציפורים', 'צוללים במפרץ', '🐬', ids('octopus crab shark dolphin seal parrot penguin eagle flamingo'), W, { icon: '🤿', en: 'diving mask', he: 'מסכת צלילה' }),
+      unit('l7', 'חרקים ופעלים', 'עוזרים לנמלים', '🐜', ids('ant ladybug caterpillar hamster open close find take give draw clap'), W, { icon: '🔍', en: 'magnifier', he: 'זכוכית מגדלת' }),
     ],
   },
   {
@@ -93,6 +104,9 @@ export const ZONES: Zone[] = [
       unit('c3', 'I have / I want', 'אוספים ציוד למסע', '🎒', [...sents('have'), ...sents('want')], S, { icon: '🥾', en: 'boots', he: 'מגפיים' }),
       unit('c4', 'The ... is ...', 'מתארים את יצורי המערה', '🐄', sents('is'), S, { icon: '🗺️', en: 'cave map', he: 'מפת מערה' }),
       unit('c5', 'This is / I like / I see', 'מוצאים את היציאה', '👀', sents('this'), S, { icon: '🪔', en: 'oil lamp', he: 'מנורת שמן' }),
+      unit('c6', 'רגשות ומקצועות', 'פוגשים את אנשי המערה', '😮', ids('angry scared tired surprised hungry doctor teacher farmer police_officer firefighter chef pilot builder'), W, { icon: '🪪', en: 'badge', he: 'תג' }),
+      unit('c7', 'I am / You are / He is', 'מציגים את עצמנו', '🙋', sents('am'), S, { icon: '🎭', en: 'mask', he: 'מסכה' }),
+      unit('c8', "don't / can't / not", 'פותרים את חידת השלילה', '🚫', sents('neg'), S, { icon: '🧩', en: 'puzzle piece', he: 'חלק פאזל' }),
     ],
   },
   {
@@ -106,6 +120,11 @@ export const ZONES: Zone[] = [
       unit('mo3', 'I can', 'מטפסים על הצוק', '🧗', sents('can'), S, { icon: '🥽', en: 'goggles', he: 'משקפי שלג' }),
       unit('mo4', 'Where is...?', 'מחפשים את הדגל', '📍', sents('where'), S, { icon: '🚩', en: 'flag', he: 'דגל' }),
       unit('mo5', 'Give me / Is it / Let\'s', 'מקימים מחנה', '⛺', sents('give'), S, { icon: '⛺', en: 'tent', he: 'אוהל' }),
+      unit('mo6', 'מזג אוויר ועונות', 'מנבאים את מזג האוויר', '🌦️', ids('snow wind storm rainbow sunny winter spring summer autumn'), W, { icon: '🌡️', en: 'thermometer', he: 'מדחום' }),
+      unit('mo7', 'ימי השבוע', 'מסמנים לוח שנה', '📅', ids('sunday monday tuesday wednesday thursday friday saturday'), W, { icon: '📆', en: 'calendar', he: 'לוח שנה' }),
+      unit('mo8', 'חודשים', 'חוגגים ימי הולדת', '🎂', ids('january february march april may june july august september october november december'), W, { icon: '🎂', en: 'birthday cake', he: 'עוגת יום הולדת' }),
+      unit('mo9', 'השעון', 'מכוונים את שעון ההר', '🕒', ids('t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t2h t4h t7h t9h'), W, { icon: '⌚', en: 'watch', he: 'שעון יד' }),
+      unit('mo10', 'זמנים', 'יוצאים למסע ארוך', '🌅', ids('morning afternoon evening night today yesterday tomorrow'), W, { icon: '🧭', en: 'old compass', he: 'מצפן עתיק' }),
     ],
   },
   {
@@ -119,7 +138,10 @@ export const ZONES: Zone[] = [
       unit('ca3', 'סיפורים א', 'פותחים את הספרייה', '📗', [], ['story'], { icon: '📗', en: 'green book', he: 'ספר ירוק' }, { stories: STORIES.slice(0, 5).map((s) => s.id) }),
       unit('ca4', 'סיפורים ב', 'מוצאים חדר סודי', '📘', [], ['story'], { icon: '📘', en: 'blue book', he: 'ספר כחול' }, { stories: STORIES.slice(5, 10).map((s) => s.id) }),
       unit('ca5', 'חידות', 'פותרים את חידות המלך', '❓', riddleAnswers('elephant', 'owl', 'turtle', 'monkey', 'sun', 'moon', 'key', 'bed', 'book', 'crown', 'dragon', 'candle'), ['riddle'], { icon: '🔮', en: 'crystal ball', he: 'כדור בדולח' }),
-      unit('ca6', 'סיפורים ג', 'מגיעים לחדר הכתר', '📙', [], ['story'], { icon: '📙', en: 'orange book', he: 'ספר כתום' }, { stories: STORIES.slice(10).map((s) => s.id) }),
+      unit('ca6', 'סיפורים ג', 'מגיעים לחדר הכתר', '📙', [], ['story'], { icon: '📙', en: 'orange book', he: 'ספר כתום' }, { stories: STORIES.slice(10, 16).map((s) => s.id) }),
+      unit('ca7', 'חדרים והגוף', 'מסיירים בחדרי הטירה', '🛋️', ids('kitchen bedroom bathroom living_room garden hair finger face'), W, { icon: '🗝️', en: 'castle key', he: 'מפתח הטירה' }),
+      unit('ca8', 'has / likes / a / an', 'מסדרים את ספריית המלך', '📚', [...sents('has'), ...sents('an')], S, { icon: '🖋️', en: 'quill', he: 'נוצת כתיבה' }),
+      unit('ca9', 'סיפורים ד', 'קוראים לילדי הטירה', '📕', [], ['story'], { icon: '📕', en: 'red book', he: 'ספר אדום' }, { stories: STORIES.slice(16).map((s) => s.id) }),
     ],
   },
   {
@@ -131,6 +153,7 @@ export const ZONES: Zone[] = [
       unit('s1', 'מילות שיחה', 'עולים על ענן ראשון', '💬', ids('hello goodbye please thank_you yes no sorry help name what where who how'), W, { icon: '🎈', en: 'balloon', he: 'בלון' }),
       unit('s2', 'שיחות 1', 'מכירים את תושבי העננים', '🗣️', [], ['dialogue'], { icon: '🪁', en: 'kite', he: 'עפיפון' }, { dialogues: DIALOGUES.slice(0, 5).map((d) => d.id) }),
       unit('s3', 'שיחות 2', 'מגיעים לאי הגבוה', '🌈', [], ['dialogue'], { icon: '🌈', en: 'rainbow', he: 'קשת בענן' }, { dialogues: DIALOGUES.slice(5).map((d) => d.id) }),
+      unit('s4', 'שאלות ופעולות', 'שואלים את תושבי העננים', '❔', [...sents('questions'), ...sents('present')], S, { icon: '🪽', en: 'wings', he: 'כנפיים' }),
     ],
   },
 ];

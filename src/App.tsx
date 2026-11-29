@@ -4,6 +4,7 @@ import { MapScreen, ZoneScreen } from './ui/screens/World';
 import { Run } from './ui/screens/Run';
 import { House, Backpack } from './ui/screens/Home';
 import { Parent } from './ui/screens/Parent';
+import { World3D } from './ui/screens/World3D';
 
 export default function App() {
   const { screen, profileId, data } = useStore();
@@ -20,6 +21,7 @@ export default function App() {
     case 'house': return <House />;
     case 'backpack': return <Backpack />;
     case 'editHero': return <EditHero />;
+    case 'world3d': return <World3D key={data.profiles.find((x) => x.id === profileId)?.world?.current ?? 'w1'} />;
     case 'parent': return <Parent />;
   }
 }

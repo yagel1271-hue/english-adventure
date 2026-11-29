@@ -35,6 +35,7 @@ export function Hud() {
         <span>💎 {p.wallet.diamonds}</span>
       </div>
       <div className="hud-btns">
+        <button className="hud-btn" onClick={() => go({ name: 'world3d' })} title="עולם ההרפתקאות">🌍</button>
         <button className="hud-btn" onClick={() => go({ name: 'map' })} title="מפה">🗺️</button>
         <button className="hud-btn" onClick={() => go({ name: 'house' })} title="הבית שלי">🏠</button>
         <button className="hud-btn" onClick={() => go({ name: 'backpack' })} title="התרמיל שלי">🎒</button>

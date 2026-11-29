@@ -130,6 +130,44 @@ export function Choice({ task, onDone }: GameProps<ChoiceKind>) {
   );
 }
 
+/** Rhymes: hear a word and find the word that sounds the same at the end. */
+export function Rhyme({ task, onDone }: GameProps<'rhyme'>) {
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [solved, setSolved] = useState(false);
+  function choose(o: Item) {
+    if (solved || wrong.includes(o.id)) return;
+    sayEn(sayOf(o));
+    if (o.id === task.partner.id) {
+      sfx.correct();
+      setSolved(true);
+      setTimeout(() => sayEn(`${sayOf(task.item)}, ${sayOf(task.partner)}`), 600);
+      setTimeout(() => onDone([{ id: task.item.id, skill: 'listen', correct: wrong.length === 0 }]), 2200);
+    } else {
+      sfx.wrong();
+      setWrong((w) => [...w, o.id]);
+    }
+  }
+  return (
+    <div className="game">
+      <Pixi he="איזו מילה מתחרזת? (נשמעת אותו דבר בסוף)" />
+      <div className="prompt">
+        <Icon icon={task.item.icon} size={110} />
+        <div className="col center">
+          <En className="word-big">{task.item.en}</En>
+          <SpeakBtn text={sayOf(task.item)} autoPlay />
+        </div>
+      </div>
+      <div className="options icons">
+        {task.options.map((o) => (
+          <button key={o.id} data-id={o.id} className={`option ${solved && o.id === task.partner.id ? 'right' : wrong.includes(o.id) ? 'wrong' : ''}`} onClick={() => choose(o)}>
+            <span className="rhyme-opt"><Icon icon={o.icon} size={80} /><En className="opt-word">{o.en}</En></span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Match words to pictures (or capital to small letters). Tap one on each side. */
 export function Match({ task, onDone }: GameProps<'match' | 'caseMatch'>) {
   const items = task.items;

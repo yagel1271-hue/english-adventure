@@ -8,6 +8,8 @@ import { exportBackup, hashPin, newSalt, parseBackup } from '../../services/stor
 import { englishVoices, hebrewVoiceAvailable, recognitionSupported, sayEn } from '../../services/audio';
 import { Bar, Btn, En, Hero, Icon } from '../common';
 import type { Skill } from '../../content';
+import { WORLDS } from '../../content/worlds';
+import { ensureWorld, mastery } from '../../engine/world';
 
 export function Parent() {
   const { data, setParent, go } = useStore();
@@ -90,6 +92,10 @@ const CAT_HE: Record<string, string> = {
   tools: 'כלי עבודה', materials: 'חומרים', verbs: 'פעלים', places: 'מקומות', wild: 'חיות בר', family: 'משפחה', adjectives: 'תארים',
   body: 'גוף', preps: 'מילות יחס', castle: 'טירה', talk: 'שיחה', s_have: 'משפטי I have', s_want: 'משפטי I want', s_is: 'משפטי תיאור',
   s_this: 'משפטי This is / I like', s_can: 'משפטי I can', s_where: 'שאלות Where is', s_prep: 'משפטי מיקום', s_give: 'משפטי בקשה',
+  shapes: 'צורות', days: 'ימי השבוע', months: 'חודשים', seasons: 'עונות', time: 'זמנים', clock: 'השעון', weather: 'מזג אוויר', tens: 'מספרים עד 100',
+  sea: 'חיות ים', birds: 'ציפורים', insects: 'חרקים', vegetables: 'ירקות', meals: 'ארוחות ומשקאות', kitchen: 'כלי מטבח', clothes: 'בגדים',
+  toys: 'צעצועים', school: 'בית ספר', body2: 'גוף', emotions: 'רגשות', jobs: 'מקצועות', rooms: 'חדרים', verbs2: 'פעלים',
+  s_am: 'am / is / are', s_neg: 'שלילה', s_has: 'has / likes', s_an: 'a / an ורבים', s_present: 'הווה פשוט', s_questions: 'שאלות',
 };
 
 function Report({ p }: { p: Profile }) {
@@ -122,8 +128,48 @@ function Report({ p }: { p: Profile }) {
     return Object.entries(m).filter(([, v]) => v.c + v.w >= 6 && v.w / (v.c + v.w) > 0.3).map(([k, v]) => ({ k, rate: v.w / (v.c + v.w) }));
   }, [p]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // estimated level, strengths and weaknesses
+  const ws = ensureWorld(p);
+  const topWorld = WORLDS.filter((w) => ws.unlocked.includes(w.id)).pop();
+  const level = learned < 40 ? 'מתחיל: מכיר אותיות ומילים ראשונות' : learned < 150 ? 'Pre-A1: אוצר מילים בסיסי' : learned < 300 ? 'A1 התחלתי: מילים ומשפטים פשוטים' : 'A1: מבין משפטים, קורא סיפורים קצרים';
+  const catStats = (() => {
+    const m: Record<string, { c: number; w: number }> = {};
+    for (const id of ids) { const t = totals(p, id); const k = ITEM[id].cat; m[k] ??= { c: 0, w: 0 }; m[k].c += t.c; m[k].w += t.w; }
+    return Object.entries(m).filter(([, v]) => v.c + v.w >= 8).map(([k, v]) => ({ k, acc: v.c / (v.c + v.w) })).sort((a, b) => b.acc - a.acc);
+  })();
+  const strong = catStats.slice(0, 3).filter((c) => c.acc >= 0.8);
+  const weakCats = catStats.slice(-3).filter((c) => c.acc < 0.75).reverse();
+  const recs: string[] = [];
+  const sk = Object.fromEntries(skills.map((s) => [s.s, s]));
+  if (weakCats.length) recs.push(`לתרגל יחד: ${weakCats.map((c) => CAT_HE[c.k] ?? c.k).join(', ')}. אפשר לחפש את המילים בבית ולשאול "What is this?".`);
+  if (sk.speak.answers < 5) recs.push(p.settings.speech ? 'לעודד את הילד לדבר בקול במשימות הדיבור.' : 'כדאי לעודד את הילד לומר את המילים בקול. אפשר להפעיל זיהוי דיבור בהגדרות.');
+  if (sk.write.answers >= 5 && sk.write.acc < 0.7) recs.push('האיות עוד מאתגר: כדאי לכתוב יחד מילים קצרות (cat, dog, sun).');
+  if (sk.listen.answers >= 5 && sk.listen.acc < 0.7) recs.push('ההקשבה מאתגרת: כדאי להשמיע מילים ושירים קצרים באנגלית.');
+  if (week < 30) recs.push('15 דקות ביום, רוב ימי השבוע, עדיפות על פני מפגש ארוך אחד.');
+  if (!recs.length) recs.push('הילד מתקדם יפה! כדאי לשאול אותו מה למד היום ולבקש שילמד אתכם מילה.');
+
   return (
     <div className="report">
+      <div className="card">
+        <h3>🎯 רמה משוערת</h3>
+        <p className="big-line">{level}</p>
+        <small className="muted">ההערכה מבוססת על מספר המילים שנלמדו ועל ההצלחה בשאלות. היא נותנת כיוון, ואינה מבחן רשמי.</small>
+        {strong.length > 0 && <p>💪 תחומים חזקים: {strong.map((c) => `${CAT_HE[c.k] ?? c.k} (${Math.round(c.acc * 100)}%)`).join(', ')}</p>}
+        {weakCats.length > 0 && <p>🌱 תחומים לחיזוק: {weakCats.map((c) => `${CAT_HE[c.k] ?? c.k} (${Math.round(c.acc * 100)}%)`).join(', ')}</p>}
+        <h3>💡 המלצות</h3>
+        <ul>{recs.map((r, i) => <li key={i}>{r}</li>)}</ul>
+      </div>
+      <div className="card">
+        <h3>🌍 התקדמות בעולם ההרפתקאות</h3>
+        <p>עולם נוכחי: {topWorld?.name ?? '-'} · בוסים שנוצחו: {ws.bossDone.length}/{WORLDS.length} · משימות שהושלמו: {Object.values(ws.quests).filter((q) => q.status === 'done').length} · תיבות שנפתחו: {ws.chests.length}</p>
+        {WORLDS.map((w) => (
+          <div key={w.id} className="skill-row">
+            <span className="skill-name">{w.name}</span>
+            <Bar value={mastery(p, w)} color="#7e57c2" />
+            <small>{!ws.unlocked.includes(w.id) ? 'נעול' : `${Math.round(mastery(p, w) * 100)}% מהמילים נלמדו${ws.bossDone.includes(w.id) ? ' · בוס ✓' : ''}`}</small>
+          </div>
+        ))}
+      </div>
       <div className="tiles4">
         <div className="card stat"><b>{learned}</b><span>מילים ומשפטים שנלמדו</span></div>
         <div className="card stat"><b>{known}</b><span>מוכרים היטב (חזרו נכון כמה ימים)</span></div>

@@ -8,6 +8,8 @@ export interface DeviceSettings {
   voiceURI?: string;
   heVoice: boolean; // read Hebrew instructions aloud
   rate: number; // speech rate for English
+  music?: boolean;
+  quality?: 'high' | 'low';
 }
 
 export interface AppData {

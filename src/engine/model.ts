@@ -51,6 +51,7 @@ export interface Profile {
   daily: Record<string, { sec: number; correct: number; total: number }>;
   sessions: SessionLog[];
   settings: Settings;
+  world?: import('./world').WorldState;
 }
 
 export const HOUSE_W = 12;

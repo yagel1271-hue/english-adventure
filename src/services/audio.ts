@@ -48,14 +48,14 @@ export function hebrewVoiceAvailable() {
   return voices.some((v) => v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw'));
 }
 
-function speakRaw(text: string, lang: string, r: number, voice?: SpeechSynthesisVoice): Promise<void> {
+function speakRaw(text: string, lang: string, r: number, voice?: SpeechSynthesisVoice, pitch = 1.05): Promise<void> {
   return new Promise((resolve) => {
     if (!synth) return resolve();
     synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
     u.rate = r;
-    u.pitch = 1.05;
+    u.pitch = pitch;
     if (voice) u.voice = voice;
     let done = false;
     const end = () => { if (!done) { done = true; resolve(); } };
@@ -67,8 +67,8 @@ function speakRaw(text: string, lang: string, r: number, voice?: SpeechSynthesis
 }
 
 /** Say English text. slow = for repeating a sentence carefully. */
-export function sayEn(text: string, slow = false) {
-  return speakRaw(text, 'en-US', slow ? 0.55 : rate, pickEnglish());
+export function sayEn(text: string, slow = false, voice?: { pitch: number; rate: number }) {
+  return speakRaw(text, 'en-US', slow ? 0.55 : voice ? voice.rate * (rate / 0.85) : rate, pickEnglish(), voice?.pitch ?? 1.05);
 }
 
 export function sayHe(text: string) {

@@ -1,0 +1,786 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ITEM, RANKS } from '../../content';
+import { GEAR, GEAR_BY_ID, SLOT_HE, WORLDS, WORLD_BY_ID, type NpcDef, type QuestDef, type Slot, type WorldDef } from '../../content/worlds';
+import type { Result, Task } from '../../engine/generator';
+import { planReview } from '../../engine/generator';
+import { today, type Profile } from '../../engine/model';
+import { ACHIEVEMENTS, applyResult, awardSpeaker, checkAchievements, rankIndex } from '../../engine/progress';
+import { dueReviewItems, maxBox } from '../../engine/srs';
+import {
+  abilities, activeQuests, bossOpen, bossTasks, buyGear, chestTasks, completeQuest, currentStep, encounterTask, ensureWorld, equip,
+  pickItems, questAvailable, questEvent, questGameTask, questReady, startQuest, winBoss, worldPool, type WorldEvent,
+} from '../../engine/world';
+import { Game, type EntInfo, type Learnable } from '../../world3d/game';
+import { ANIMAL_IDS, ANIMAL_SOUND } from '../../world3d/models';
+import { startMusic, stopMusic } from '../../world3d/music';
+import { sayEn, stopSpeech } from '../../services/audio';
+import { sfx } from '../../services/sfx';
+import { useProfile, useStore } from '../../state/store';
+import { Bar, Btn, En, Hero, Icon, PixiFace, SpeakBtn } from '../common';
+import { TaskView } from './Run';
+import { timeUp } from './World';
+
+type Modal =
+  | { type: 'encounter'; ent: EntInfo; task: Task }
+  | { type: 'challenge'; title: string; tasks: Task[]; kind: 'chest' | 'review' | 'boss' | 'quest'; entId?: string; questId?: string; game?: string }
+  | { type: 'npc'; npc: NpcDef }
+  | { type: 'shop' }
+  | { type: 'gear' }
+  | { type: 'quests' }
+  | { type: 'menu' }
+  | { type: 'msg'; title: string; he: string; en?: string; icon?: string }
+  | { type: 'timeup' };
+
+const FLOWER_COLORS: Record<string, string> = { c_red: '#e53935', c_blue: '#1e6fd9', c_yellow: '#fdd835', c_pink: '#f48fb1', c_purple: '#8e24aa', c_white: '#fafafa', c_orange: '#fb8c00' };
+const COUNT_EN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+function expectedResults(t: Task) {
+  return t.kind === 'story' ? t.story.questions.length : t.kind === 'dialogue' ? t.dialogue.turns.length : t.kind === 'match' || t.kind === 'memory' || t.kind === 'caseMatch' ? t.items.length : 1;
+}
+
+/** Decide which learning objects to place in the world. */
+function buildLearnables(p: Profile, w: WorldDef): Learnable[] {
+  const pool = new Set(worldPool(w));
+  const out: Learnable[] = [];
+  let k = 0;
+  // animals that have a 3D model
+  for (const a of w.animals) if (ITEM[a] && ANIMAL_IDS.includes(a)) for (let i = 0; i < 2; i++) out.push({ id: `an_${a}_${i}`, kind: 'animal', itemId: a, icon: ITEM[a].icon });
+  const used = new Set<string>(w.animals);
+  // flowers for colours
+  const colors = [...pool].filter((id) => FLOWER_COLORS[id]);
+  for (const c of colors.slice(0, 5)) { out.push({ id: `fl_${c}`, kind: 'flower', itemId: c, icon: ITEM[c].icon, color: FLOWER_COLORS[c] }); used.add(c); }
+  // letter and number blocks
+  const blocks = pickItems(p, w, 6, used).filter((id) => ITEM[id].kind === 'letter' || ITEM[id].icon.startsWith('num:'));
+  for (const id of blocks) { out.push({ id: `bl_${id}`, kind: 'block', itemId: id, icon: ITEM[id].icon }); used.add(id); }
+  // crystals
+  for (const id of pickItems(p, w, 14, used)) out.push({ id: `cr_${id}_${k++}`, kind: 'crystal', itemId: id, icon: ITEM[id].icon });
+  return out;
+}
+
+export function World3D() {
+  const p = useProfile();
+  const { update, go, data, setDevice } = useStore();
+  const ws = ensureWorld(p);
+  const world = WORLD_BY_ID[ws.current] ?? WORLDS[0];
+  const hostRef = useRef<HTMLDivElement>(null);
+  const gameRef = useRef<Game | null>(null);
+  const pRef = useRef(p);
+  pRef.current = p;
+  const [near, setNear] = useState<EntInfo | null>(null);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [toast, setToast] = useState<{ k: number; text: string } | null>(null);
+  const [arrow, setArrow] = useState<{ deg: number; dist: number; label: string } | null>(null);
+  const [touch] = useState(() => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
+  const [tracked, setTracked] = useState<string | null>(null);
+  const modalRef = useRef<Modal | null>(null);
+  modalRef.current = modal;
+
+  // first visit: make sure world state exists in storage
+  useEffect(() => { update((x) => { const s = ensureWorld(x); s.visits++; }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // create the 3D game
+  useEffect(() => {
+    const host = hostRef.current!;
+    const prof = pRef.current;
+    const s = ensureWorld(prof);
+    const g = new Game(host, {
+      world,
+      look: { ...prof.avatar },
+      equipped: s.equipped,
+      ability: abilities(prof),
+      learnables: buildLearnables(prof, world),
+      openedChests: s.chests,
+      gateOpen: bossOpen(prof, world).open || s.bossDone.includes(world.id),
+      bossDone: s.bossDone.includes(world.id),
+      quality: data.device.quality ?? 'high',
+      onNear: setNear,
+      onInteract: (e) => handleInteract(e),
+      onQuality: (q) => setDevice({ quality: q }),
+    });
+    gameRef.current = g;
+    Object.assign(window as object, { __game: g, __pool: worldPool(world) }); // used by automated tests
+    refreshMarkers(g);
+    g.setReviewChest(dueReviewItems(prof).length > 0);
+    // respawn collectibles for active collect steps
+    for (const q of activeQuests(prof, world)) {
+      const cur = currentStep(prof, q);
+      if (cur?.step.type === 'collect') g.spawnCollectibles(cur.step.tag, cur.step.spawn.model, cur.step.spawn.n, cur.step.spawn.decoys);
+    }
+    const onFirst = () => { if (data.device.music !== false) startMusic(() => g.isNight()); window.removeEventListener('pointerdown', onFirst); window.removeEventListener('keydown', onFirst); };
+    window.addEventListener('pointerdown', onFirst);
+    window.addEventListener('keydown', onFirst);
+    if (s.visits <= 1) setTimeout(() => openNpc(world.npcs.find((n) => n.id === 'pixi')!), 600);
+    return () => { g.dispose(); gameRef.current = null; stopMusic(); stopSpeech(); window.removeEventListener('pointerdown', onFirst); window.removeEventListener('keydown', onFirst); };
+  }, [world.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // pause the world while a window is open
+  useEffect(() => { gameRef.current?.setPaused(!!modal); }, [modal]);
+
+  // learning time, in steps of 15 seconds while the page is visible
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      update((x) => { const d = (x.daily[today()] ??= { sec: 0, correct: 0, total: 0 }); d.sec += 15; });
+      if (timeUp(pRef.current) && !modalRef.current) setModal({ type: 'timeup' });
+    }, 15000);
+    return () => clearInterval(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // arrow toward the tracked quest's target
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const g = gameRef.current;
+      if (!g) return;
+      const prof = pRef.current;
+      const qs = activeQuests(prof, world);
+      const q = qs.find((x) => x.id === tracked) ?? qs[0];
+      let target: { x: number; z: number } | null = null;
+      let label = '';
+      if (q) {
+        const cur = currentStep(prof, q);
+        const giver = () => g.findEnt((e) => e.npcId === q.giver);
+        if (!cur || cur.step.type === 'game') { target = giver(); label = world.npcs.find((n) => n.id === q.giver)?.name ?? ''; }
+        else if (cur.step.type === 'collect') { const tag = cur.step.tag; target = g.findEnt((e) => e.kind === 'collect' && e.tag === tag); label = cur.step.he; }
+        else if (cur.step.type === 'chest') { target = g.findEnt((e) => e.kind === 'chest'); label = 'תיבת אוצר'; }
+        else if (cur.step.type === 'learn') {
+          const st = cur.step;
+          target = g.findEnt((e) => !!e.itemId && (!st.items || st.items.includes(e.itemId)) && (!st.kinds || st.kinds.includes(e.kind)) && (!st.cats || st.cats.includes(ITEM[e.itemId]?.cat)));
+          label = st.he;
+        } else { target = g.findEnt((e) => !!e.itemId); label = cur.step.he; }
+      } else {
+        const b = bossOpen(prof, world);
+        if (b.open && !ensureWorld(prof).bossDone.includes(world.id)) { target = g.findEnt((e) => e.kind === 'boss'); label = world.boss.name; }
+      }
+      if (!target) { setArrow(null); return; }
+      const ang = Math.atan2(target.x - g.pos.x, target.z - g.pos.z) - (g.yaw + Math.PI);
+      setArrow({ deg: (-ang * 180) / Math.PI, dist: Math.round(Math.hypot(target.x - g.pos.x, target.z - g.pos.z)), label });
+    }, 250);
+    return () => clearInterval(id);
+  }, [world.id, tracked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function say(text: string, npc?: NpcDef) { return sayEn(text, false, npc?.voice); }
+  function flash(text: string) { setToast({ k: Date.now(), text }); }
+
+  function refreshMarkers(g = gameRef.current) {
+    if (!g) return;
+    const prof = pRef.current;
+    for (const n of world.npcs) {
+      const qs = world.quests.filter((q) => q.giver === n.id);
+      const ready = qs.some((q) => questReady(prof, q));
+      const offer = qs.some((q) => questAvailable(prof, q));
+      const gameStep = qs.some((q) => currentStep(prof, q)?.step.type === 'game');
+      g.setNpcMarker(n.id, ready ? '✓' : offer ? '!' : gameStep ? '?' : n.role === 'shop' ? '?' : null);
+    }
+  }
+
+  function questEvents(ev: WorldEvent) {
+    let finishedStep = false;
+    update((x) => {
+      const before = activeQuests(x, world).map((q) => currentStep(x, q)?.index);
+      const touched = questEvent(x, world, ev);
+      if (touched.length) {
+        const after = activeQuests(x, world).map((q) => currentStep(x, q)?.index);
+        finishedStep = after.some((a, i) => a !== before[i]);
+      }
+    });
+    setTimeout(() => {
+      const prof = pRef.current;
+      const g = gameRef.current;
+      refreshMarkers();
+      if (finishedStep && g) {
+        sfx.unlock();
+        flash('✅ שלב במשימה הושלם!');
+        for (const q of activeQuests(prof, world)) {
+          const cur = currentStep(prof, q);
+          if (cur?.step.type === 'collect' && g.countCollectibles(cur.step.tag) === 0) g.spawnCollectibles(cur.step.tag, cur.step.spawn.model, cur.step.spawn.n, cur.step.spawn.decoys);
+          if (!cur) flash(`📜 המשימה "${q.title}" מוכנה! חזרו אל ${world.npcs.find((n) => n.id === q.giver)?.name}`);
+        }
+      }
+    }, 50);
+  }
+
+  function applyAll(results: Result[], extra?: { attempt?: boolean; spoke?: boolean }) {
+    let gained = 0;
+    update((x) => {
+      for (const r of results) gained += applyResult(x, r).coins;
+      if (extra?.attempt) { x.wallet.coins += 3; gained += 3; }
+      if (extra?.spoke) awardSpeaker(x);
+      checkAchievements(x);
+    });
+    if (gained) { sfx.coin(); flash(`+${gained} 🪙`); }
+  }
+
+  // ------------------------------------------------------------ interactions
+  function handleInteract(e: EntInfo) {
+    if (modalRef.current) return;
+    const prof = pRef.current;
+    const g = gameRef.current!;
+    if (timeUp(prof) && prof.settings.lockAtLimit) { setModal({ type: 'timeup' }); return; }
+    switch (e.kind) {
+      case 'animal':
+      case 'crystal':
+      case 'block':
+      case 'flower': {
+        const task = encounterTask(prof, e.itemId!);
+        if (e.kind === 'animal') { say(ANIMAL_SOUND[e.itemId!] ?? '', { voice: { pitch: 0.6, rate: 0.9 } } as NpcDef); }
+        setModal({ type: 'encounter', ent: e, task });
+        break;
+      }
+      case 'collect': {
+        if (e.tag!.startsWith('decoy:')) {
+          const what = e.model!.startsWith('flower_') ? `This is a ${e.model!.slice(7)} flower.` : e.model!.startsWith('gem_') ? `This is a ${e.model!.slice(4)} gem.` : e.model!.startsWith('letter:') ? `This is the letter ${e.model!.slice(7)}.` : 'Not this one!';
+          sayEn(what);
+          g.playerAnim('sad');
+          flash(`🤔 ${what}`);
+          return;
+        }
+        g.removeEnt(e.id);
+        g.playerAnim('pickup');
+        sfx.coin();
+        questEvents({ type: 'collect', tag: e.tag! });
+        setTimeout(() => {
+          const q = activeQuests(pRef.current, world).find((x) => x.steps.some((s) => s.type === 'collect' && s.tag === e.tag));
+          const idx = q?.steps.findIndex((s) => s.type === 'collect' && s.tag === e.tag) ?? -1;
+          const count = q ? ensureWorld(pRef.current).quests[q.id].progress[idx] : 0;
+          const word = e.model!.startsWith('letter:') ? `The letter ${e.model!.slice(7)}!` : `${COUNT_EN[count] ?? count}!`;
+          sayEn(word);
+        }, 80);
+        break;
+      }
+      case 'npc': {
+        const npc = world.npcs.find((n) => n.id === e.npcId)!;
+        openNpc(npc);
+        break;
+      }
+      case 'chest': {
+        setModal({ type: 'challenge', title: 'תיבת אוצר נעולה! ענו על 3 שאלות כדי לפתוח', tasks: chestTasks(prof, world), kind: 'chest', entId: e.id });
+        break;
+      }
+      case 'review': {
+        const tasks = planReview(prof).tasks.slice(0, 6);
+        if (!tasks.length) { setModal({ type: 'msg', title: 'תיבת החזרה', he: 'אין כרגע מילים לחזרה. תחזרו מחר!', icon: '🧰' }); return; }
+        setModal({ type: 'challenge', title: 'תיבת החזרה היומית: חוזרים על מילים שלמדתם', tasks, kind: 'review', entId: e.id });
+        break;
+      }
+      case 'gate': {
+        const b = bossOpen(prof, world);
+        const main = world.quests.find((q) => q.kind === 'main');
+        setModal({
+          type: 'msg', title: `השער של ${world.boss.name}`, icon: '🚪',
+          he: `${world.boss.he}\n\nכדי לפתוח את השער צריך:\n${b.mainDone ? '✅' : '⬜'} לסיים את המשימה הראשית "${main?.title}"\n${b.mastery >= b.need ? '✅' : '⬜'} ללמוד לפחות ${Math.round(b.need * 100)}% ממילות העולם (עכשיו: ${Math.round(b.mastery * 100)}%)`,
+        });
+        break;
+      }
+      case 'boss': {
+        const tasks = bossTasks(prof, world);
+        say(`I am the ${world.boss.nameEn}. Answer my questions!`, { voice: { pitch: 0.5, rate: 0.8 } } as NpcDef);
+        setModal({ type: 'challenge', title: `אתגר הבוס: ${world.boss.name}`, tasks, kind: 'boss' });
+        break;
+      }
+      case 'portal': {
+        const idx = WORLDS.findIndex((w) => w.id === world.id);
+        const next = WORLDS[idx + 1];
+        if (next && ensureWorld(prof).unlocked.includes(next.id)) travel(next.id);
+        else setModal({ type: 'msg', title: 'סיימתם את כל העולמות!', he: 'אתם גיבורים אמיתיים! אפשר לחזור לכל עולם ולהמשיך ללמוד ולאסוף.', icon: '🏆' });
+        break;
+      }
+    }
+  }
+
+  function openNpc(npc: NpcDef) {
+    say(npc.hello.en, npc);
+    setModal({ type: 'npc', npc });
+  }
+
+  function travel(id: string) {
+    update((x) => { ensureWorld(x).current = id; });
+    setModal(null);
+  }
+
+  // encounter finished
+  function onEncounterDone(m: Extract<Modal, { type: 'encounter' }>, results: Result[], extra?: { attempt?: boolean; spoke?: boolean }) {
+    const g = gameRef.current!;
+    const good = results.length > 0 && results.every((r) => r.correct);
+    applyAll(results, extra);
+    const isSpeak = m.task.kind === 'speak';
+    if (isSpeak) questEvents({ type: 'speak' });
+    if (results.length) questEvents({ type: 'learn', itemId: m.ent.itemId!, kind: m.ent.kind, correct: good });
+    else if (isSpeak) questEvents({ type: 'learn', itemId: m.ent.itemId!, kind: m.ent.kind, correct: true });
+    g.react(m.ent.id, good || isSpeak);
+    g.playerAnim(good || isSpeak ? 'happy' : 'sad');
+    setModal(null);
+    // crystals that were answered correctly make room for a new word
+    if ((good || isSpeak) && m.ent.kind === 'crystal') {
+      setTimeout(() => {
+        g.removeEnt(m.ent.id);
+        const exclude = new Set<string>(g.ents.map((x) => x.itemId).filter(Boolean) as string[]);
+        const [next] = pickItems(pRef.current, world, 1, exclude);
+        if (next) g.spawnLearnable({ id: `cr_${next}_${Date.now()}`, kind: 'crystal', itemId: next, icon: ITEM[next].icon });
+      }, 700);
+    } else if (!good && !isSpeak) {
+      g.setMarkerVisible(m.ent.id, true);
+    }
+  }
+
+  function onChallengeDone(m: Extract<Modal, { type: 'challenge' }>, correct: number, total: number) {
+    const g = gameRef.current!;
+    const pass = total > 0 && correct / total >= (m.kind === 'boss' ? 0.7 : 0.6);
+    if (m.kind === 'chest') {
+      if (pass) {
+        g.openChest(m.entId!);
+        g.playerAnim('reward');
+        const coins = 15 + Math.floor(Math.random() * 20);
+        let gearWon: string | null = null;
+        update((x) => {
+          const s = ensureWorld(x);
+          s.chests.push(m.entId!);
+          x.wallet.coins += coins;
+          x.wallet.diamonds += 1;
+          if (Math.random() < 0.35) {
+            const cheap = GEAR.filter((gg) => !gg.special && gg.tier <= world.stage + 1 && !s.gearOwned.includes(gg.id));
+            if (cheap.length) { gearWon = cheap[Math.floor(Math.random() * cheap.length)].id; s.gearOwned.push(gearWon); }
+          }
+        });
+        questEvents({ type: 'chest' });
+        sfx.win();
+        setTimeout(() => {
+          const gw = gearWon ? GEAR_BY_ID[gearWon] : null;
+          setModal({ type: 'msg', title: 'התיבה נפתחה! 🎉', he: `מצאתם ${coins} מטבעות ויהלום אחד!${gw ? `\nובנוסף: ${gw.he}! אפשר ללבוש אותו בתרמיל 🎒` : ''}`, en: gw ? `You found a ${gw.en}!` : 'Treasure!', icon: '💰' });
+        }, 400);
+        return;
+      }
+      setModal({ type: 'msg', title: 'כמעט!', he: `ענית נכון על ${correct} מתוך ${total}. התיבה נשארה סגורה, אבל אפשר לנסות שוב מתי שרוצים! 💪`, icon: '🔒' });
+      return;
+    }
+    if (m.kind === 'review') {
+      update((x) => { x.wallet.coins += 10; x.wallet.diamonds += 1; ensureWorld(x).dailyDone = today(); });
+      g.setReviewChest(dueReviewItems(pRef.current).length > 0);
+      g.playerAnim('reward');
+      setModal({ type: 'msg', title: 'כל הכבוד על החזרה! 🧠', he: 'קיבלתם 10 מטבעות ויהלום. מילים שחוזרים עליהן נזכרות לתמיד!', icon: '💎' });
+      return;
+    }
+    if (m.kind === 'boss') {
+      if (pass) {
+        let next: WorldDef | undefined;
+        update((x) => { next = winBoss(x, world); checkAchievements(x); });
+        g.defeatBoss();
+        g.playerAnim('reward');
+        sfx.win();
+        setModal({ type: 'msg', title: `🏆 ניצחתם את ${world.boss.name}!`, he: `השער נפתח ופורטל קסום הופיע!${next ? `\nהעולם הבא נפתח: ${next.name}. היכנסו לפורטל!` : '\nסיימתם את כל העולמות!'}\nקיבלתם 100 מטבעות ו-8 יהלומים.`, en: 'You did it, hero!', icon: '🏆' });
+      } else {
+        setModal({ type: 'msg', title: 'כמעט!', he: `ענית נכון על ${correct} מתוך ${total}. כדי לנצח צריך ${Math.ceil(total * 0.7)}. תרגלו עוד קצת בעולם ונסו שוב!`, icon: '💪' });
+      }
+      return;
+    }
+    if (m.kind === 'quest') {
+      if (pass) questEvents({ type: 'game', game: m.game!, questId: m.questId! });
+      setModal({ type: 'msg', title: pass ? 'מצוין! 🎉' : 'כמעט!', he: pass ? 'התקדמתם במשימה!' : 'ננסה שוב? אפשר לדבר שוב עם הדמות.', icon: pass ? '⭐' : '💪' });
+    }
+  }
+
+  const rank = RANKS[rankIndex(p.wallet.xp)];
+  const nextRank = RANKS[rankIndex(p.wallet.xp) + 1];
+  const quests = activeQuests(p, world);
+  const nearLabel = near ? labelFor(near, world) : '';
+
+  return (
+    <div className="w3d">
+      <div ref={hostRef} className="w3d-canvas" />
+      {/* HUD */}
+      <div className="w3d-hud">
+        <button className="w3d-hero" onClick={() => setModal({ type: 'gear' })}>
+          <Hero avatar={p.avatar} size={40} />
+          <div className="col">
+            <b>{p.name}</b>
+            <small><En>{rank.en}</En></small>
+            <Bar value={nextRank ? (p.wallet.xp - rank.xp) / (nextRank.xp - rank.xp) : 1} color="#f2c94c" />
+          </div>
+        </button>
+        <div className="w3d-wallet"><span>🪙 {p.wallet.coins}</span><span>💎 {p.wallet.diamonds}</span></div>
+        <div className="w3d-world">{world.name}</div>
+        <div className="w3d-btns">
+          <button className="hud-btn" title="משימות" onClick={() => setModal({ type: 'quests' })}>📜</button>
+          <button className="hud-btn" title="ציוד" onClick={() => setModal({ type: 'gear' })}>🎒</button>
+          <button className="hud-btn" title="תפריט" onClick={() => setModal({ type: 'menu' })}>☰</button>
+        </div>
+      </div>
+      {/* quest tracker */}
+      {quests.length > 0 && (
+        <div className="w3d-tracker">
+          {quests.slice(0, 3).map((q) => {
+            const cur = currentStep(p, q);
+            const st = ensureWorld(p).quests[q.id];
+            return (
+              <button key={q.id} className={`trk ${tracked === q.id || (!tracked && q === quests[0]) ? 'on' : ''}`} onClick={() => setTracked(q.id)}>
+                <b>{q.kind === 'main' ? '⭐ ' : ''}{q.title}</b>
+                <small>{cur ? `${cur.step.he} (${st.progress[cur.index]}/${cur.step.count})` : `✅ חזרו אל ${world.npcs.find((n) => n.id === q.giver)?.name}`}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {arrow && !modal && (
+        <div className="w3d-arrow">
+          <span style={{ transform: `rotate(${arrow.deg}deg)` }}>⬆</span>
+          <small>{arrow.label} · {arrow.dist} מ׳</small>
+        </div>
+      )}
+      {toast && <div key={toast.k} className="w3d-toast">{toast.text}</div>}
+      {/* interaction prompt */}
+      {near && !modal && (
+        <div className="w3d-prompt">
+          <span>{nearLabel}</span>
+          <button className="act" onClick={() => gameRef.current?.interact()}>{touch ? '✋' : <>Press <kbd>E</kbd></>}</button>
+        </div>
+      )}
+      {touch && !modal && <TouchControls game={gameRef} />}
+      {!touch && !modal && <div className="w3d-help">WASD / חיצים: הליכה · Shift: ריצה · רווח: קפיצה · E: אינטראקציה · גרירת עכבר: מצלמה</div>}
+      {modal && renderModal()}
+    </div>
+  );
+
+  function renderModal() {
+    const m = modal!;
+    const close = () => setModal(null);
+    switch (m.type) {
+      case 'encounter': {
+        const it = ITEM[m.ent.itemId!];
+        const q = questionFor(m.ent, it?.kind);
+        return (
+          <div className="w3d-modal">
+            <div className="w3d-sheet">
+              <div className="enc-head">
+                <En className="sentence-big">{q.en}</En>
+                <SpeakBtn text={q.en} />
+                {m.ent.kind === 'animal' && <button className="mini-btn" onClick={() => sayEn(ANIMAL_SOUND[m.ent.itemId!] ?? '', false, { pitch: 0.6, rate: 0.9 })}>🔊 הקול של החיה</button>}
+                <small className="muted">{q.he}</small>
+                <button className="x-btn small" onClick={close}>✕</button>
+              </div>
+              <TaskView task={m.task} onDone={(r, extra) => onEncounterDone(m, r, extra)} speechOn={p.settings.speech} heroName={p.name} />
+            </div>
+          </div>
+        );
+      }
+      case 'challenge':
+        return <Challenge m={m} onClose={close} onDone={(c, t) => onChallengeDone(m, c, t)} onResult={(good) => { if (m.kind === 'boss' && good) gameRef.current?.bossHit(); }} apply={applyAll} />;
+      case 'npc':
+        return <NpcPanel npc={m.npc} world={world} onClose={close} say={say} onShop={() => setModal({ type: 'shop' })} onStartGame={(q, game) => {
+          const tasks = [questGameTask(pRef.current, world, game)];
+          setModal({ type: 'challenge', title: q.title, tasks, kind: 'quest', questId: q.id, game });
+        }} onAccept={(q) => {
+          update((x) => startQuest(x, q));
+          sfx.unlock();
+          const st = q.steps[0];
+          if (st.type === 'collect') { gameRef.current?.spawnCollectibles(st.tag, st.spawn.model, st.spawn.n, st.spawn.decoys); sayEn(st.en); }
+          setTracked(q.id);
+          setTimeout(() => refreshMarkers(), 50);
+          close();
+          flash(`📜 משימה חדשה: ${q.title}`);
+        }} onComplete={(q) => {
+          update((x) => { completeQuest(x, q); checkAchievements(x); });
+          say(q.done.en, m.npc);
+          gameRef.current?.playerAnim('reward');
+          sfx.win();
+          setTimeout(() => {
+            const prof = pRef.current;
+            gameRef.current?.setEquipment(ensureWorld(prof).equipped, abilities(prof));
+            if (bossOpen(prof, world).open) gameRef.current?.openGate();
+            refreshMarkers();
+          }, 50);
+          const gear = q.reward.gear ? GEAR_BY_ID[q.reward.gear] : null;
+          setModal({ type: 'msg', title: `המשימה "${q.title}" הושלמה! 🎉`, he: `${q.done.he}\n\nקיבלתם: ${q.reward.coins} 🪙 ו-${q.reward.diamonds} 💎${gear ? `\nופרס מיוחד: ${gear.he}!` : ''}`, en: q.done.en, icon: '🏆' });
+        }} />;
+      case 'shop':
+      case 'gear':
+        return <GearPanel shop={m.type === 'shop'} onClose={close} onChange={() => setTimeout(() => { const prof = pRef.current; gameRef.current?.setEquipment(ensureWorld(prof).equipped, abilities(prof)); }, 30)} />;
+      case 'quests':
+        return <QuestLog world={world} onClose={close} onTrack={(id) => { setTracked(id); close(); }} />;
+      case 'menu':
+        return (
+          <div className="w3d-modal">
+            <div className="w3d-sheet narrow">
+              <h2>תפריט</h2>
+              <h3>🌍 העולמות</h3>
+              <div className="worlds">
+                {WORLDS.map((w) => {
+                  const open = ensureWorld(p).unlocked.includes(w.id);
+                  return (
+                    <button key={w.id} className={`world-card ${w.id === world.id ? 'on' : ''}`} disabled={!open} onClick={() => travel(w.id)}>
+                      <b>{open ? w.name : '🔒 ' + w.name}</b>
+                      <small>שלב {w.stage}{ensureWorld(p).bossDone.includes(w.id) ? ' · 🏆' : ''}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="row center">
+                <Btn color="blue" onClick={() => go({ name: 'map' })}>🗺️ משימות קלאסיות</Btn>
+                <Btn color="gold" onClick={() => go({ name: 'house' })}>🏠 הבית שלי</Btn>
+                <Btn color="purple" onClick={() => go({ name: 'backpack' })}>📖 המילים וההישגים</Btn>
+              </div>
+              <div className="row center">
+                <Btn color="stone" onClick={() => setDevice({ sfx: !data.device.sfx })}>{data.device.sfx ? '🔔 צלילים: פועל' : '🔕 צלילים: כבוי'}</Btn>
+                <Btn color="stone" onClick={() => { const v = data.device.music === false; setDevice({ music: v }); v ? startMusic(() => !!gameRef.current?.isNight()) : stopMusic(); }}>{data.device.music === false ? '🎵 מוזיקה: כבויה' : '🎵 מוזיקה: פועלת'}</Btn>
+                <Btn color="stone" onClick={() => { const q = (data.device.quality ?? 'high') === 'high' ? 'low' : 'high'; setDevice({ quality: q }); gameRef.current?.setQuality(q); }}>{(data.device.quality ?? 'high') === 'high' ? '✨ גרפיקה: גבוהה' : '⚡ גרפיקה: מהירה'}</Btn>
+              </div>
+              <div className="row center">
+                <Btn color="red" onClick={() => go({ name: 'profiles' })}>👥 החלפת שחקן</Btn>
+                <Btn onClick={close}>חזרה למשחק</Btn>
+              </div>
+              <small className="muted">ההתקדמות נשמרת אוטומטית.</small>
+            </div>
+          </div>
+        );
+      case 'msg':
+        return (
+          <div className="w3d-modal">
+            <div className="w3d-sheet narrow center-text pop">
+              {m.icon && <Icon icon={m.icon} size={72} />}
+              <h2>{m.title}</h2>
+              <p className="pre">{m.he}</p>
+              {m.en && <div className="row center"><En className="sentence-big">{m.en}</En><SpeakBtn text={m.en} /></div>}
+              <Btn big onClick={close}>המשך ⬅</Btn>
+            </div>
+          </div>
+        );
+      case 'timeup':
+        return (
+          <div className="w3d-modal">
+            <div className="w3d-sheet narrow center-text pop">
+              <PixiFace size={90} bounce />
+              <h2>כל הכבוד! 🌙</h2>
+              <p>הגעתם לזמן הלמידה של היום. ההתקדמות נשמרה, ומחר נמשיך בהרפתקה!</p>
+              <div className="row center">
+                <Btn color="gold" big onClick={() => go({ name: 'profiles' })}>שמירה ויציאה</Btn>
+                {!p.settings.lockAtLimit && <Btn color="stone" onClick={close}>עוד קצת</Btn>}
+              </div>
+            </div>
+          </div>
+        );
+    }
+  }
+}
+
+function questionFor(e: EntInfo, kind?: string): { en: string; he: string } {
+  if (e.kind === 'animal') return { en: 'What animal am I?', he: 'איזו חיה אני?' };
+  if (e.kind === 'flower') return { en: 'What color is this flower?', he: 'באיזה צבע הפרח?' };
+  if (e.kind === 'block') return kind === 'letter' ? { en: 'What letter is this?', he: 'איזו אות זאת?' } : { en: 'What number is this?', he: 'איזה מספר זה?' };
+  if (kind === 'sentence') return { en: 'Listen and answer!', he: 'הקשיבו וענו!' };
+  return { en: 'What is this?', he: 'מה זה?' };
+}
+
+function labelFor(e: EntInfo, w: WorldDef): string {
+  switch (e.kind) {
+    case 'npc': return w.npcs.find((n) => n.id === e.npcId)?.name ?? '';
+    case 'animal': return '🐾 חיה – מי אני?';
+    case 'crystal': return '💠 קריסטל מילים';
+    case 'block': return '🧱 קוביית סימן';
+    case 'flower': return '🌸 פרח – איזה צבע?';
+    case 'chest': return '🧰 תיבת אוצר';
+    case 'review': return '⭐ תיבת החזרה היומית';
+    case 'collect': return '✨ לאסוף';
+    case 'gate': return '🚪 שער הבוס';
+    case 'boss': return '⚔️ ' + w.boss.name;
+    case 'portal': return '🌀 פורטל לעולם הבא';
+  }
+  return '';
+}
+
+/** Several tasks in a row (chests, reviews, bosses, quest games). */
+function Challenge({ m, onClose, onDone, onResult, apply }: { m: Extract<Modal, { type: 'challenge' }>; onClose: () => void; onDone: (correct: number, total: number) => void; onResult: (good: boolean) => void; apply: (r: Result[], e?: { attempt?: boolean; spoke?: boolean }) => void }) {
+  const p = useProfile();
+  const [i, setI] = useState(0);
+  const [score, setScore] = useState({ c: 0, t: 0 });
+  const expected = useMemo(() => m.tasks.reduce((s, t) => s + expectedResults(t), 0), [m.tasks]);
+  const need = Math.ceil(expected * (m.kind === 'boss' ? 0.7 : 0.6));
+  const task = m.tasks[i];
+  return (
+    <div className="w3d-modal">
+      <div className={`w3d-sheet ${m.kind === 'boss' ? 'boss' : ''}`}>
+        <div className="enc-head">
+          <b>{m.title}</b>
+          <span className="muted">{i + 1}/{m.tasks.length}</span>
+          <button className="x-btn small" onClick={onClose}>✕</button>
+        </div>
+        {m.kind === 'boss' && (
+          <div className="boss-bar"><span>❤️ כוח הבוס</span><Bar value={1 - score.c / need} color="#e53935" /><span>{Math.max(0, need - score.c)}</span></div>
+        )}
+        <div key={i}>
+          <TaskView task={task} speechOn={p.settings.speech} heroName={p.name} onDone={(results, extra) => {
+            apply(results, extra);
+            const c = results.filter((r) => r.correct).length;
+            results.forEach((r) => onResult(r.correct));
+            const ns = { c: score.c + c + (results.length === 0 && extra?.attempt ? 1 : 0), t: score.t + Math.max(1, results.length) };
+            setScore(ns);
+            if (i + 1 < m.tasks.length) setI(i + 1);
+            else onDone(ns.c, ns.t);
+          }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NpcPanel({ npc, world, onClose, say, onAccept, onComplete, onStartGame, onShop }: { npc: NpcDef; world: WorldDef; onClose: () => void; say: (t: string, n?: NpcDef) => void; onAccept: (q: QuestDef) => void; onComplete: (q: QuestDef) => void; onStartGame: (q: QuestDef, game: string) => void; onShop: () => void }) {
+  const p = useProfile();
+  const [tr, setTr] = useState(false);
+  const qs = world.quests.filter((q) => q.giver === npc.id);
+  const ws = ensureWorld(p);
+  const offer = qs.find((q) => questAvailable(p, q));
+  const ready = qs.find((q) => questReady(p, q));
+  const active = qs.filter((q) => ws.quests[q.id]?.status === 'active' && !questReady(p, q));
+  let line = npc.hello;
+  if (ready) line = { en: 'You did it! Thank you so much!', he: 'הצלחתם! תודה רבה!' };
+  else if (offer) line = offer.offer;
+  else if (active.length) line = { en: 'How is it going? I believe in you!', he: 'איך הולך? אני מאמין בך!' };
+  if (npc.id === 'pixi') line = pixiTip(p, world);
+  useEffect(() => { if (line.en !== npc.hello.en) setTimeout(() => say(line.en, npc), 900); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="w3d-modal">
+      <div className="w3d-sheet narrow npc-sheet">
+        <div className="enc-head"><b>{npc.name}</b><En className="muted">{npc.nameEn}</En><button className="x-btn small" onClick={onClose}>✕</button></div>
+        <div className="npc-line">
+          <En className="sentence-big">{line.en}</En>
+          <button className="speak-btn" onClick={() => say(line.en, npc)}>🔊</button>
+          <button className="mini-btn" onClick={() => setTr((t) => !t)}>🇮🇱 תרגום</button>
+        </div>
+        {tr && <div className="he-meaning small">{line.he}</div>}
+        {ready && <Btn big color="gold" onClick={() => onComplete(ready)}>🎁 לקבל את הפרס</Btn>}
+        {!ready && offer && (
+          <div className="card quest-offer">
+            <b>{offer.kind === 'main' ? '⭐ משימה ראשית: ' : 'משימה: '}{offer.title}</b>
+            <ul>{offer.steps.map((s, i) => <li key={i}>{s.he}</li>)}</ul>
+            <small>פרס: {offer.reward.coins} 🪙 · {offer.reward.diamonds} 💎{offer.reward.gear ? ` · ${GEAR_BY_ID[offer.reward.gear].he}` : ''}</small>
+            <div className="row center"><Btn big onClick={() => onAccept(offer)}>✔ אני אעזור!</Btn><Btn color="stone" onClick={onClose}>אולי אחר כך</Btn></div>
+          </div>
+        )}
+        {active.map((q) => {
+          const cur = currentStep(p, q);
+          return (
+            <div key={q.id} className="card quest-offer">
+              <b>{q.title}</b>
+              <small>{cur ? `${cur.step.he} (${ws.quests[q.id].progress[cur.index]}/${cur.step.count})` : ''}</small>
+              {cur?.step.type === 'game' && <Btn big color="purple" onClick={() => onStartGame(q, (cur.step as { game: string }).game)}>▶ בואו נתחיל</Btn>}
+            </div>
+          );
+        })}
+        {npc.role === 'shop' && <Btn big color="gold" onClick={onShop}>🛒 לחנות הציוד</Btn>}
+        {!ready && !offer && !active.length && npc.role !== 'shop' && npc.id !== 'pixi' && <p className="muted">אין לי עוד משימות כרגע. תודה על העזרה! 💛</p>}
+        <Btn color="stone" onClick={() => { say('Goodbye!', npc); onClose(); }}>👋 Goodbye</Btn>
+      </div>
+    </div>
+  );
+}
+
+function pixiTip(p: Profile, w: WorldDef): { en: string; he: string } {
+  const ws = ensureWorld(p);
+  const main = w.quests.find((q) => q.kind === 'main');
+  if (main && !ws.quests[main.id]) return { en: `Go and talk to ${w.npcs.find((n) => n.id === main.giver)?.nameEn}! Look for the yellow "!" sign.`, he: `לכו לדבר עם ${w.npcs.find((n) => n.id === main.giver)?.name}! חפשו את הסימן הצהוב "!". אפשר גם ללכת לחיות ולקריסטלים ולענות על שאלות.` };
+  const b = bossOpen(p, w);
+  if (ws.bossDone.includes(w.id)) return { en: 'The portal is open! Walk into it to go to the next world.', he: 'הפורטל פתוח! היכנסו אליו כדי לעבור לעולם הבא.' };
+  if (b.open) return { en: `The gate is open! Go and meet the ${w.boss.nameEn}!`, he: `השער פתוח! לכו לפגוש את ${w.boss.name}!` };
+  if (b.mainDone) return { en: 'Learn more words! Talk to animals and touch the crystals.', he: `צריך ללמוד עוד מילים כדי לפתוח את השער (${Math.round(b.mastery * 100)}% מתוך ${Math.round(b.need * 100)}%). דברו עם החיות וגעו בקריסטלים!` };
+  return { en: 'Follow the arrow at the top of the screen. It shows you where to go!', he: 'עקבו אחרי החץ בראש המסך. הוא מראה לאן ללכת! לחצו על 📜 כדי לראות את המשימות.' };
+}
+
+function GearPanel({ shop, onClose, onChange }: { shop: boolean; onClose: () => void; onChange: () => void }) {
+  const p = useProfile();
+  const { update } = useStore();
+  const ws = ensureWorld(p);
+  const slots: Slot[] = ['sword', 'shield', 'helmet', 'armor', 'boots', 'backpack'];
+  const [slot, setSlot] = useState<Slot>('sword');
+  const items = GEAR.filter((g) => g.slot === slot && (shop ? !g.special || ws.gearOwned.includes(g.id) : ws.gearOwned.includes(g.id)));
+  return (
+    <div className="w3d-modal side">
+      <div className="w3d-sheet gear-sheet">
+        <div className="enc-head"><b>{shop ? '🛒 חנות הציוד של מרק' : '🎒 הציוד שלי'}</b><span>🪙 {p.wallet.coins} · 💎 {p.wallet.diamonds}</span><button className="x-btn small" onClick={onClose}>✕</button></div>
+        <div className="tabs">{slots.map((s) => <button key={s} className={slot === s ? 'on' : ''} onClick={() => setSlot(s)}>{SLOT_HE[s]}</button>)}</div>
+        <div className="gear-list">
+          {items.length === 0 && <p className="muted">{shop ? 'אין פריטים' : 'עוד אין לכם פריטים מהסוג הזה. אפשר לקנות אצל הסוחר או לזכות במשימות ובתיבות!'}</p>}
+          {items.map((g) => {
+            const owned = ws.gearOwned.includes(g.id);
+            const on = ws.equipped[g.slot] === g.id;
+            return (
+              <div key={g.id} className={`gear-item card ${on ? 'on' : ''}`}>
+                <span className="swatch-big" style={{ background: g.color }} />
+                <div className="col grow">
+                  <b>{g.he} {g.special ? '⭐' : ''}</b>
+                  <div className="row"><En>{g.en}</En><SpeakBtn text={g.en} /></div>
+                  {g.ability && <small>✨ {g.ability}</small>}
+                </div>
+                {owned ? (
+                  <Btn color={on ? 'stone' : 'blue'} onClick={() => { update((x) => equip(x, on ? null : g.id, g.slot)); onChange(); }}>{on ? 'להוריד' : 'ללבוש'}</Btn>
+                ) : (
+                  <Btn color="gold" disabled={p.wallet.coins < g.coins || p.wallet.diamonds < g.diamonds} onClick={() => { update((x) => { buyGear(x, g.id); checkAchievements(x); }); sfx.coin(); sayEn(`A ${g.en}!`); onChange(); }}>
+                    {g.coins ? `🪙 ${g.coins}` : ''} {g.diamonds ? `💎 ${g.diamonds}` : ''}
+                  </Btn>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <small className="muted">הציוד מופיע על הדמות שלכם בעולם. מטבעות ויהלומים מרוויחים רק מלמידה.</small>
+      </div>
+    </div>
+  );
+}
+
+function QuestLog({ world, onClose, onTrack }: { world: WorldDef; onClose: () => void; onTrack: (id: string) => void }) {
+  const p = useProfile();
+  const ws = ensureWorld(p);
+  const b = bossOpen(p, world);
+  return (
+    <div className="w3d-modal">
+      <div className="w3d-sheet narrow">
+        <div className="enc-head"><b>📜 המשימות ב{world.name}</b><button className="x-btn small" onClick={onClose}>✕</button></div>
+        {world.quests.map((q) => {
+          const s = ws.quests[q.id];
+          const status = s?.status === 'done' ? '✅ הושלמה' : s ? (questReady(p, q) ? '🎁 מוכנה, חזרו לדמות' : '▶ פעילה') : questAvailable(p, q) ? `❕ זמינה אצל ${world.npcs.find((n) => n.id === q.giver)?.name}` : '🔒 נפתחת בהמשך';
+          return (
+            <div key={q.id} className="card quest-offer">
+              <b>{q.kind === 'main' ? '⭐ ' : ''}{q.title} <En className="muted">{q.titleEn}</En></b>
+              <small>{status}</small>
+              {s && s.status === 'active' && <ul>{q.steps.map((st, i) => <li key={i}>{s.progress[i] >= st.count ? '✅' : '⬜'} {st.he} ({s.progress[i]}/{st.count})</li>)}</ul>}
+              {s?.status === 'active' && <Btn color="blue" onClick={() => onTrack(q.id)}>🧭 הראו לי את הדרך</Btn>}
+            </div>
+          );
+        })}
+        <div className="card quest-offer">
+          <b>⚔️ {world.boss.name}</b>
+          <small>{ws.bossDone.includes(world.id) ? '🏆 ניצחתם!' : b.open ? 'השער פתוח!' : `צריך: משימה ראשית ${b.mainDone ? '✅' : '⬜'} · מילים שנלמדו ${Math.round(b.mastery * 100)}% מתוך ${Math.round(b.need * 100)}%`}</small>
+          <Bar value={b.mastery / b.need} />
+        </div>
+        <small className="muted">מילים שנלמדו בעולם הזה: {worldPool(world).filter((id) => maxBox(p, id) >= 2).length} מתוך {worldPool(world).length} · הישגים: {p.achievements.length}/{Object.keys(ACHIEVEMENTS).length}</small>
+      </div>
+    </div>
+  );
+}
+
+function TouchControls({ game }: { game: React.MutableRefObject<Game | null> }) {
+  const base = useRef<HTMLDivElement>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [run, setRun] = useState(false);
+  const cam = useRef<{ x: number; y: number; id: number } | null>(null);
+  function move(e: React.PointerEvent) {
+    const r = base.current!.getBoundingClientRect();
+    let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const m = Math.hypot(x, y);
+    if (m > 1) { x /= m; y /= m; }
+    setKnob({ x, y });
+    game.current?.setTouchMove(x, -y);
+  }
+  function end() { setKnob({ x: 0, y: 0 }); game.current?.setTouchMove(0, 0); }
+  return (
+    <>
+      <div ref={base} className="joy" onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); move(e); }} onPointerMove={(e) => e.buttons && move(e)} onPointerUp={end} onPointerCancel={end}>
+        <div className="knob" style={{ transform: `translate(${knob.x * 40}px, ${knob.y * 40}px)` }} />
+      </div>
+      <div className="cam-pad" onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); cam.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; }} onPointerMove={(e) => { if (!cam.current) return; game.current?.rotateCamera(e.clientX - cam.current.x, e.clientY - cam.current.y); cam.current.x = e.clientX; cam.current.y = e.clientY; }} onPointerUp={() => (cam.current = null)} />
+      <div className="touch-btns">
+        <button className={`tb ${run ? 'on' : ''}`} onClick={() => { const v = !run; setRun(v); game.current?.setTouchRun(v); }}>🏃</button>
+        <button className="tb" onClick={() => game.current?.jump()}>⤒</button>
+      </div>
+    </>
+  );
+}
+

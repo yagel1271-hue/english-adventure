@@ -67,7 +67,8 @@ export type GameType =
   | 'firstLetter'
   | 'sentenceChoice'
   | 'story'
-  | 'dialogue';
+  | 'dialogue'
+  | 'rhyme';
 
 export interface Unit {
   id: string;

@@ -59,6 +59,49 @@ Is it a fox?|האם זה שועל?|🦊
 Is it hot?|האם זה חם?|🔥
 Let's play!|בוא נשחק!|🎮
 Let's build a house!|בוא נבנה בית!|🏠`,
+  am: `
+I am happy.|אני שמח.|😀
+You are my friend.|אתה החבר שלי.|🤝
+He is tall.|הוא גבוה.|🦒
+She is my sister.|היא אחותי.|👧
+It is a cat.|זה חתול.|🐱
+We are a family.|אנחנו משפחה.|👨‍👩‍👦
+They are happy.|הם שמחים.|🥳`,
+  neg: `
+I don't have a cat.|אין לי חתול.|🚫
+I don't like soup.|אני לא אוהב מרק.|🙅
+I can't fly.|אני לא יכול לעוף.|🪶
+It is not cold.|לא קר.|🌡️
+She does not like rain.|היא לא אוהבת גשם.|☔
+He is not sad.|הוא לא עצוב.|🙂`,
+  has: `
+She likes apples.|היא אוהבת תפוחים.|🍏
+He has a dog.|יש לו כלב.|🐶
+The dog has a ball.|לכלב יש כדור.|🎾
+She has long hair.|יש לה שיער ארוך.|👩
+My mom likes tea.|אמא שלי אוהבת תה.|🍵
+He plays ball.|הוא משחק בכדור.|⚽`,
+  an: `
+I have an egg.|יש לי ביצה.|🥚
+I see an elephant.|אני רואה פיל.|🐘
+I have two apples.|יש לי שני תפוחים.|🍎
+Three cats are on the bed.|שלושה חתולים על המיטה.|🛏️
+I have five pencils.|יש לי חמישה עפרונות.|✏️
+Two boxes are in the room.|שתי קופסאות בחדר.|📦`,
+  present: `
+I eat breakfast in the morning.|אני אוכל ארוחת בוקר בבוקר.|🥞
+She reads a book.|היא קוראת ספר.|📖
+We swim in the sea.|אנחנו שוחים בים.|🌊
+He goes to school.|הוא הולך לבית הספר.|🏫
+They play in the park.|הם משחקים בפארק.|🌳
+My dad cooks dinner.|אבא שלי מבשל ארוחת ערב.|🍝`,
+  questions: `
+What is your name?|איך קוראים לך?|🏷️
+How are you?|מה שלומך?|🤔
+Who is she?|מי היא?|🕵️
+Where is my sword?|איפה החרב שלי?|🗡️
+What color is the sky?|באיזה צבע השמיים?|🌌
+Can you help me?|אתה יכול לעזור לי?|🆘`,
 };
 
 function slug(s: string) {

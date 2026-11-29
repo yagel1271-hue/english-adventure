@@ -131,6 +131,10 @@ export const ACHIEVEMENTS: Record<string, { icon: string; he: string; en: string
   speaker: { icon: '🎤', en: 'Speaker', he: 'דיברתי אנגלית' },
   builder: { icon: '🧱', en: 'Builder', he: 'בנאי: 30 קוביות בבית' },
   days_5: { icon: '📅', en: '5 Days', he: 'למדתי 5 ימים' },
+  first_quest: { icon: '📜', en: 'Helper', he: 'המשימה הראשונה בעולם' },
+  treasure: { icon: '🧰', en: 'Treasure Hunter', he: 'פתחתי 5 תיבות אוצר' },
+  knight: { icon: '🗡️', en: 'Knight', he: 'ציוד מיהלום או ציוד מיוחד' },
+  explorer: { icon: '🌍', en: 'World Explorer', he: 'הגעתי לעולם השני' },
 };
 
 function award(p: Profile, id: string, out?: RunOutcome) {
@@ -150,7 +154,13 @@ export function checkAchievements(p: Profile): string[] {
   if (n >= 100) add('words_100');
   if (n >= 200) add('words_200');
   if (['f1', 'f2', 'f3', 'f4'].every((u) => p.units[u]?.done)) add('letters');
-  if (Object.values(p.zones).some((z) => z.bossDone)) add('first_boss');
+  if (Object.values(p.zones).some((z) => z.bossDone) || (p.world?.bossDone.length ?? 0) > 0) add('first_boss');
+  if (p.world) {
+    if (Object.values(p.world.quests).some((q) => q.status === 'done')) add('first_quest');
+    if (p.world.chests.length >= 5) add('treasure');
+    if (Object.values(p.world.equipped).some((id) => id && (id.endsWith('_diamond') || ['sword_valley', 'sword_crystal', 'shield_mountain', 'helmet_crown', 'backpack_wings'].includes(id)))) add('knight');
+    if (p.world.unlocked.length >= 2) add('explorer');
+  }
   if (ZONES.every((z) => p.zones[z.id]?.bossDone)) add('all_zones');
   if (p.house.filter(Boolean).length >= 30) add('builder');
   if (Object.values(p.daily).filter((d) => d.total > 0).length >= 5) add('days_5');

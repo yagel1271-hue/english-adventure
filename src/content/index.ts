@@ -1,5 +1,5 @@
 import type { Item } from './types';
-import { WORDS, LETTERS } from './words';
+import { WORDS, LETTERS, RHYMES } from './words';
 import { SENTENCES } from './sentences';
 import { STORIES, DIALOGUES, RIDDLES } from './stories';
 import { ZONES } from './zones';
@@ -15,6 +15,9 @@ export const STORY = Object.fromEntries(STORIES.map((s) => [s.id, s]));
 export const DIALOGUE = Object.fromEntries(DIALOGUES.map((d) => [d.id, d]));
 export const RIDDLES_BY_ANSWER: Record<string, typeof RIDDLES> = {};
 for (const r of RIDDLES) (RIDDLES_BY_ANSWER[r.answer] ??= []).push(r);
+
+/** Rhyme partner for each first word of a rhyming pair. */
+export const RHYME: Record<string, string> = Object.fromEntries(RHYMES);
 
 /** Which zone an item is taught in (first occurrence). */
 export const ITEM_ZONE: Record<string, string> = {};
@@ -42,6 +45,7 @@ export function validateContent(): string[] {
       if (u.games.includes('riddle')) for (const id of u.items) if (u.games.length === 1 && !RIDDLES_BY_ANSWER[id]) errs.push(`unit ${u.id}: no riddle for ${id}`);
     }
   for (const r of RIDDLES) if (!ITEM[r.answer]) errs.push('riddle answer unknown ' + r.answer);
+  for (const [a, b] of RHYMES) if (!ITEM[a] || !ITEM[b]) errs.push('rhyme unknown ' + a + '/' + b);
   for (const s of STORIES) for (const q of s.questions) if (q.answer >= q.options.length) errs.push('bad answer in ' + s.id);
   return errs;
 }

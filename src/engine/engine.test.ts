@@ -135,7 +135,7 @@ describe('progress', () => {
     expect(out.zoneUnlocked?.id).toBe('village');
     expect(p.wallet.diamonds).toBeGreaterThanOrEqual(5);
     expect(p.achievements).toContain('first_boss');
-    expect(p.gear.length).toBe(5);
+    expect(p.gear.length).toBe(forest.units.length);
   });
   it('boss below 70% does not open the zone', () => {
     const p = newProfile('t', avatar, 'x');

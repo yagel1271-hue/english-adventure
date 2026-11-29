@@ -8,7 +8,7 @@ import { useProfile, useStore, type Screen } from '../../state/store';
 import { sfx } from '../../services/sfx';
 import { stopSpeech } from '../../services/audio';
 import { Bar, Btn, En, Icon, PixiFace, SpeakBtn, Stars } from '../common';
-import { Choice, Intro, Match, Memory } from '../games/choice';
+import { Choice, Intro, Match, Memory, Rhyme } from '../games/choice';
 import { Build, DialogueGame, Instruction, Missing, Speak, StoryGame } from '../games/more';
 
 type RunScreen = Extract<Screen, { name: 'run' }>;
@@ -100,7 +100,6 @@ export function Run({ screen }: { screen: RunScreen }) {
   if (outcome) return <Summary outcome={outcome} gain={gain} score={score} isBoss={isBoss} unitDoneTitle={unit?.goal} onBack={() => go(back)} onAgain={unit && !profile.units[unit.id]?.done ? () => go({ ...screen, nonce: Date.now() }) : undefined} />;
 
   const task = tasks[i];
-  (window as unknown as { __beaTask?: Task }).__beaTask = task;
   const props = { onDone, speechOn: profile.settings.speech, heroName: profile.name };
   const bossNeed = isBoss ? Math.ceil(tasks.length * 0.7) : 0;
 
@@ -140,7 +139,8 @@ export function Run({ screen }: { screen: RunScreen }) {
   );
 }
 
-function TaskView({ task, ...p }: { task: Task; onDone: (r: Result[], e?: { attempt?: boolean; spoke?: boolean }) => void; speechOn: boolean; heroName: string }) {
+export function TaskView({ task, ...p }: { task: Task; onDone: (r: Result[], e?: { attempt?: boolean; spoke?: boolean }) => void; speechOn: boolean; heroName: string }) {
+  (window as unknown as { __beaTask?: Task }).__beaTask = task; // used by automated tests
   switch (task.kind) {
     case 'intro': return <Intro task={task} {...p} />;
     case 'listen': case 'picture': case 'firstLetter': case 'sentenceChoice': case 'riddle': return <Choice task={task} {...p} />;
@@ -152,6 +152,7 @@ function TaskView({ task, ...p }: { task: Task; onDone: (r: Result[], e?: { atte
     case 'instruction': return <Instruction task={task} {...p} />;
     case 'story': return <StoryGame task={task} {...p} />;
     case 'dialogue': return <DialogueGame task={task} {...p} />;
+    case 'rhyme': return <Rhyme task={task} {...p} />;
   }
 }
 

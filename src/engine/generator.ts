@@ -1,5 +1,5 @@
 import type { Dialogue, GameType, Item, Riddle, Skill, Story, Unit, Zone } from '../content';
-import { ALL_ITEMS, DIALOGUE, ITEM, RIDDLES_BY_ANSWER, STORY, tokenize } from '../content';
+import { ALL_ITEMS, DIALOGUE, ITEM, RHYME, RIDDLES_BY_ANSWER, STORY, tokenize } from '../content';
 import type { Profile } from './model';
 import { dueReviewItems, isHard, isSeen, learningLoad, maxBox, minDue, MAX_LEARNING } from './srs';
 
@@ -20,6 +20,7 @@ export type Task =
   | { kind: 'sentenceChoice'; item: Item; options: Item[] }
   | { kind: 'speak'; item: Item }
   | { kind: 'riddle'; item: Item; riddle: Riddle; options: Item[] }
+  | { kind: 'rhyme'; item: Item; partner: Item; options: Item[] }
   | { kind: 'instruction'; scene: SceneObj[]; text: string; he: string; steps: string[] }
   | { kind: 'story'; story: Story }
   | { kind: 'dialogue'; dialogue: Dialogue };
@@ -30,7 +31,7 @@ export interface Result { id: string; skill: Skill; correct: boolean }
 export const SKILL_OF: Record<Task['kind'], Skill> = {
   intro: 'listen', listen: 'listen', picture: 'read', firstLetter: 'listen', caseMatch: 'read', match: 'read',
   memory: 'read', missing: 'write', build: 'write', sentenceChoice: 'read', speak: 'speak', riddle: 'read',
-  instruction: 'listen', story: 'read', dialogue: 'read',
+  instruction: 'listen', story: 'read', dialogue: 'read', rhyme: 'listen',
 };
 
 // ---------- helpers ----------
@@ -90,21 +91,22 @@ export function gameFor(item: Item, level: number, allowed: GameType[], rng: Rng
   const can = (g: GameType) => allowed.includes(g);
   const byLevel: GameType[][] = [
     ['listen', 'picture', 'firstLetter', 'sentenceChoice'],
-    ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle'],
-    ['picture', 'riddle', 'sentenceChoice', 'missing', 'build', 'listen'],
+    ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme'],
+    ['picture', 'riddle', 'rhyme', 'sentenceChoice', 'missing', 'build', 'listen'],
     ['missing', 'build', 'riddle', 'picture', 'sentenceChoice'],
   ];
   const wanted = byLevel[Math.min(3, Math.max(0, level))];
   const fits = (g: GameType) =>
     can(g) &&
     (g !== 'riddle' || !!RIDDLES_BY_ANSWER[item.id]) &&
+    (g !== 'rhyme' || !!RHYME[item.id]) &&
     (g !== 'firstLetter' || item.kind === 'letter') &&
     (g !== 'sentenceChoice' || item.kind === 'sentence') &&
     (g !== 'build' || item.kind === 'sentence') &&
     (g !== 'missing' || item.kind === 'word') &&
     (g !== 'picture' || item.kind !== 'sentence');
   let choices = wanted.filter(fits);
-  if (!choices.length) choices = (['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'missing', 'build'] as GameType[]).filter(fits);
+  if (!choices.length) choices = (['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'missing', 'build'] as GameType[]).filter(fits);
   if (!choices.length) return null;
   return makeTask(pick(choices, rng), item, level, rng);
 }
@@ -116,6 +118,12 @@ export function makeTask(g: GameType, item: Item, level: number, rng: Rng): Task
     case 'firstLetter': return { kind: 'firstLetter', item, options: options(item, 3, rng) };
     case 'sentenceChoice': return { kind: 'sentenceChoice', item, options: options(item, 3, rng) };
     case 'riddle': return { kind: 'riddle', item, riddle: pick(RIDDLES_BY_ANSWER[item.id], rng), options: options(item, 3, rng) };
+    case 'rhyme': {
+      const partner = ITEM[RHYME[item.id]];
+      const rhymeWords = new Set(Object.values(RHYME));
+      const others = distractors(partner, 6, rng).filter((x) => x.kind === 'word' && !rhymeWords.has(x.id) && x.id !== item.id).slice(0, 2);
+      return { kind: 'rhyme', item, partner, options: shuffle([partner, ...others], rng) };
+    }
     case 'missing': return makeMissing(item, level, rng);
     case 'build': return makeBuild(item, rng);
     case 'speak': return { kind: 'speak', item };
@@ -178,10 +186,11 @@ export function planUnitRun(p: Profile, unit: Unit, rng: Rng = Math.random): Run
   const items = unit.items.map((id) => ITEM[id]);
   const games = unit.games;
 
-  // Riddle-only unit
-  if (games.length === 1 && games[0] === 'riddle') {
-    const sel = shuffle(items, rng).slice(0, 7);
-    return { tasks: sel.map((it) => makeTask('riddle', it, 2, rng)) };
+  // Single-game units (riddles, rhymes)
+  if (games.length === 1 && (games[0] === 'riddle' || games[0] === 'rhyme')) {
+    // least-known items first, so every item gets practised
+    const sel = shuffle(items, rng).sort((a, b) => maxBox(p, a.id) - maxBox(p, b.id)).slice(0, 7);
+    return { tasks: shuffle(sel, rng).map((it) => makeTask(games[0], it, 2, rng)) };
   }
 
   const unseen = items.filter((i) => !isSeen(p, i.id));
@@ -256,7 +265,7 @@ export function planReview(p: Profile, rng: Rng = Math.random, now = Date.now())
   const due = dueReviewItems(p, now);
   const hard = Object.keys(p.progress).filter((id) => ITEM[id] && isHard(p, id) && !due.includes(id));
   const ids = [...due.slice(0, 6), ...shuffle(hard, rng).slice(0, 2)];
-  const all: GameType[] = ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'missing', 'build'];
+  const all: GameType[] = ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'missing', 'build'];
   const tasks = ids.map((id) => gameFor(ITEM[id], levelOf(p, id), all, rng)).filter(Boolean) as Task[];
   return { tasks };
 }

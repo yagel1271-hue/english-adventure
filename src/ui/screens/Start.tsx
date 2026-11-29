@@ -22,7 +22,7 @@ export function Profiles() {
             <button className="profile-card" onClick={() => {
               sfx.click();
               selectProfile(p.id);
-              go(p.placementDone ? { name: 'map' } : { name: 'placement' });
+              go(p.placementDone ? { name: 'world3d' } : { name: 'placement' });
             }}>
               <Hero avatar={p.avatar} size={88} />
               <b>{p.name}</b>
@@ -176,7 +176,10 @@ export function Placement() {
         <p className="big-line">
           {reached === 0 ? 'מתחילים מההתחלה: האותיות ביער!' : `מצאתי בשבילך את נקודת ההתחלה המושלמת. אזורים שכבר אתה מכיר פתוחים במפה.`}
         </p>
-        <Btn big color="gold" onClick={() => go({ name: 'map' })}>למפת העולם ⬅</Btn>
+        <div className="row center">
+          <Btn big color="gold" onClick={() => go({ name: 'world3d' })}>🌍 יוצאים לעולם ההרפתקאות!</Btn>
+          <Btn color="stone" onClick={() => go({ name: 'map' })}>משימות קלאסיות</Btn>
+        </div>
       </div>
     );
 

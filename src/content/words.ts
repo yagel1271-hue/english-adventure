@@ -277,7 +277,201 @@ thank_you|thank you|תודה|💝
 |where|איפה|📍
 |who|מי|🕵️
 |how|איך|🤔`,
+  shapes: `
+|circle|עיגול|shape:circle
+|square|ריבוע|shape:square
+|triangle|משולש|shape:triangle
+|rectangle|מלבן|shape:rectangle
+|heart|לב|shape:heart`,
+
+  days: `
+|Sunday|יום ראשון|he:יום ראשון
+|Monday|יום שני|he:יום שני
+|Tuesday|יום שלישי|he:יום שלישי
+|Wednesday|יום רביעי|he:יום רביעי
+|Thursday|יום חמישי|he:יום חמישי
+|Friday|יום שישי|he:יום שישי
+|Saturday|שבת|he:שבת`,
+
+  months: `
+|January|ינואר|he:ינואר
+|February|פברואר|he:פברואר
+|March|מרץ|he:מרץ
+|April|אפריל|he:אפריל
+|May|מאי|he:מאי
+|June|יוני|he:יוני
+|July|יולי|he:יולי
+|August|אוגוסט|he:אוגוסט
+|September|ספטמבר|he:ספטמבר
+|October|אוקטובר|he:אוקטובר
+|November|נובמבר|he:נובמבר
+|December|דצמבר|he:דצמבר`,
+
+  seasons: `
+|winter|חורף|❄️
+|spring|אביב|🌷
+|summer|קיץ|🌞
+|autumn|סתיו|🍂`,
+
+  time: `
+|morning|בוקר|🌅
+|afternoon|אחר הצהריים|🌇
+|evening|ערב|🌆
+|night|לילה|🌃
+|today|היום|he:היום
+|yesterday|אתמול|he:אתמול
+|tomorrow|מחר|he:מחר`,
+
+  clock: `
+t1|one o'clock|השעה אחת|clock:1:00
+t2|two o'clock|השעה שתיים|clock:2:00
+t3|three o'clock|השעה שלוש|clock:3:00
+t4|four o'clock|השעה ארבע|clock:4:00
+t5|five o'clock|השעה חמש|clock:5:00
+t6|six o'clock|השעה שש|clock:6:00
+t7|seven o'clock|השעה שבע|clock:7:00
+t8|eight o'clock|השעה שמונה|clock:8:00
+t9|nine o'clock|השעה תשע|clock:9:00
+t10|ten o'clock|השעה עשר|clock:10:00
+t11|eleven o'clock|השעה אחת עשרה|clock:11:00
+t12|twelve o'clock|השעה שתים עשרה|clock:12:00
+t2h|half past two|שתיים וחצי|clock:2:30
+t4h|half past four|ארבע וחצי|clock:4:30
+t7h|half past seven|שבע וחצי|clock:7:30
+t9h|half past nine|תשע וחצי|clock:9:30`,
+
+  weather: `
+|snow|שלג|☃️
+|wind|רוח|🌬️
+|storm|סערה|⛈️
+|rainbow|קשת בענן|🌈
+|sunny|שמשי|🌤️`,
+
+  tens: `
+n30|thirty|שלושים|num:30
+n40|forty|ארבעים|num:40
+n50|fifty|חמישים|num:50
+n60|sixty|שישים|num:60
+n70|seventy|שבעים|num:70
+n80|eighty|שמונים|num:80
+n90|ninety|תשעים|num:90
+n100|one hundred|מאה|num:100`,
+
+  sea: `
+|octopus|תמנון|🐙
+|crab|סרטן|🦀
+|shark|כריש|🦈
+|dolphin|דולפין|🐬
+|seal|כלב ים|🦭`,
+
+  birds: `
+|parrot|תוכי|🦜
+|penguin|פינגווין|🐧
+|eagle|נשר|🦅
+|flamingo|פלמינגו|🦩`,
+
+  insects: `
+|ant|נמלה|🐜
+|ladybug|פרת משה רבנו|🐞
+|caterpillar|זחל|🐛
+|hamster|אוגר|🐹`,
+
+  vegetables: `
+|tomato|עגבנייה|🍅
+|cucumber|מלפפון|🥒
+|onion|בצל|🧅
+|pepper|פלפל|🫑
+|lettuce|חסה|🥬
+|broccoli|ברוקולי|🥦`,
+
+  meals: `
+|tea|תה|🍵
+|rice|אורז|🍚
+ice_cream|ice cream|גלידה|🍦
+|breakfast|ארוחת בוקר|🥞
+|lunch|ארוחת צהריים|🥪
+|dinner|ארוחת ערב|🍝`,
+
+  kitchen: `
+|spoon|כף|🥄
+|fork|מזלג|🍴
+|knife|סכין|🔪
+|plate|צלחת|🍽️
+|bowl|קערה|🥣
+|bottle|בקבוק|🍼`,
+
+  clothes: `
+|dress|שמלה|👗
+|pants|מכנסיים|👖
+|socks|גרביים|🧦
+|coat|מעיל|🧥
+|scarf|צעיף|🧣
+|gloves|כפפות|🧤
+|glasses|משקפיים|👓`,
+
+  toys: `
+|doll|בובה|🪆
+teddy_bear|teddy bear|דובי|🧸
+|kite|עפיפון|🪁
+|yo-yo|יו-יו|🪀
+|robot|רובוט|🤖
+|balloon|בלון|🎈
+|puzzle|פאזל|🧩
+|drum|תוף|🥁`,
+
+  school: `
+|pencil|עיפרון|✏️
+|ruler|סרגל|📏
+|scissors|מספריים|✂️
+|notebook|מחברת|📓
+|crayon|צבעון|🖍️
+|computer|מחשב|💻`,
+
+  body2: `
+|hair|שיער|💇
+|finger|אצבע|☝️
+|face|פנים|😶`,
+
+  emotions: `
+|angry|כועס|😠
+|scared|מפוחד|😨
+|tired|עייף|😩
+|surprised|מופתע|😮
+|hungry|רעב|🤤`,
+
+  jobs: `
+|doctor|רופא|🧑‍⚕️
+|teacher|מורה|🧑‍🏫
+|farmer|חקלאי|🧑‍🌾
+police_officer|police officer|שוטר|👮
+|firefighter|כבאי|🧑‍🚒
+|chef|טבח|🧑‍🍳
+|pilot|טייס|🧑‍✈️
+|builder|בנאי|👷`,
+
+  rooms: `
+|kitchen|מטבח|he:מטבח
+|bedroom|חדר שינה|he:חדר שינה
+|bathroom|חדר אמבטיה|🛁
+living_room|living room|סלון|🛋️
+|garden|גינה|🪴`,
+
+  verbs2: `
+|open|לפתוח|🔓
+|close|לסגור|🔐
+|find|למצוא|🔎
+|take|לקחת|🤲
+|give|לתת|🎁
+|draw|לצייר|🎨
+|clap|למחוא כפיים|👏`,
 };
+
+
+/** Rhyming pairs for phonics practice (item ids). */
+export const RHYMES: [string, string][] = [
+  ['cat', 'hat'], ['dog', 'frog'], ['bee', 'tree'], ['moon', 'spoon'], ['star', 'car'], ['bed', 'c_red'],
+  ['fox', 'box'], ['cake', 'snake'], ['house', 'mouse'], ['king', 'ring'], ['pen', 'n10'], ['sun', 'run'],
+];
 
 // Letters, taught in an order that lets children read short words early (s a t p i n ...).
 export const LETTER_ORDER = 'satpinmdgockeurhbflwjvxyzq'.split('');

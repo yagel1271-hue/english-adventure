@@ -164,6 +164,52 @@ function stoneBox(g: CanvasRenderingContext2D, x: number, y: number, s: number) 
   g.fillStyle = '#4a4a4a'; g.fillRect(x, y + s - 1, s, 1); g.fillRect(x + s - 1, y, 1, s);
 }
 
+/** Shapes (circle, square...) and analog clocks, drawn as pixel art. */
+export function shapeSprite(kind: string): string {
+  const key = 'sh' + kind;
+  if (cache.has(key)) return cache.get(key)!;
+  const N = 24;
+  const [c, g] = canvas(N, N);
+  if (kind.startsWith('clock:')) {
+    const [h, m] = kind.slice(6).split(':').map(Number);
+    const cx = 11.5, cy = 11.5;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d <= 11.5) { g.fillStyle = d > 10 ? '#5a3a1a' : '#fff8e1'; g.fillRect(x, y, 1, 1); }
+    }
+    g.fillStyle = '#5a3a1a';
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      g.fillRect(Math.round(cx + Math.sin(a) * 8.5), Math.round(cy - Math.cos(a) * 8.5), 1, 1);
+    }
+    const hand = (ang: number, len: number, col: string, w: number) => {
+      g.fillStyle = col;
+      for (let t = 0; t <= len; t += 0.5) g.fillRect(Math.round(cx + Math.sin(ang) * t - w / 2), Math.round(cy - Math.cos(ang) * t - w / 2), w, w);
+    };
+    hand(((h % 12) + m / 60) / 12 * Math.PI * 2, 5.5, '#1d1d3b', 2);
+    hand((m / 60) * Math.PI * 2, 8.5, '#e53935', 1);
+    g.fillStyle = '#1d1d3b'; g.fillRect(11, 11, 2, 2);
+  } else {
+    const col = { circle: '#e53935', square: '#1e6fd9', triangle: '#3fa83f', rectangle: '#fb8c00', heart: '#e91e63' }[kind.slice(6)] ?? '#888';
+    g.fillStyle = col;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const X = x + 0.5, Y = y + 0.5;
+      let inside = false;
+      switch (kind.slice(6)) {
+        case 'circle': inside = Math.hypot(X - 12, Y - 12) <= 10; break;
+        case 'square': inside = X >= 3 && X <= 21 && Y >= 3 && Y <= 21; break;
+        case 'rectangle': inside = X >= 1 && X <= 23 && Y >= 7 && Y <= 17; break;
+        case 'triangle': inside = Y >= 3 && Y <= 21 && Math.abs(X - 12) <= (Y - 3) * 0.55; break;
+        case 'heart': { const nx = (X - 12) / 10, ny = (12 - Y) / 10 + 0.15; inside = (nx * nx + ny * ny - 0.35) ** 3 - nx * nx * ny ** 3 <= 0; break; }
+      }
+      if (inside) g.fillRect(x, y, 1, 1);
+    }
+  }
+  const url = c.toDataURL();
+  cache.set(key, url);
+  return url;
+}
+
 // ---------- characters ----------
 const HERO = [
   '..HHHH..',
