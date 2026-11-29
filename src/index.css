@@ -320,3 +320,7 @@ h1, h2, h3 { margin: 0.3em 0; }
   .skill-row small { grid-column: 1 / -1; }
   .units { grid-template-columns: 1fr; }
 }
+
+.profile-wrap { position: relative; display: flex; }
+.profile-wrap .profile-card { flex: 1; }
+.edit-hero { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; font-size: 1.2rem; background: #fff; border: 3px solid #3a2a1a; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3); }

@@ -111,6 +111,7 @@ export function Backpack() {
           <h2>{p.name}</h2>
           <div>דרגה: <En><b>{RANKS[ri].en}</b></En> ({RANKS[ri].he}) · {p.wallet.xp} XP</div>
           {RANKS[ri + 1] && <small className="muted">הדרגה הבאה: {RANKS[ri + 1].en} ב-{RANKS[ri + 1].xp} XP</small>}
+          <Btn color="purple" onClick={() => go({ name: 'editHero' })}>✏️ עיצוב הגיבור</Btn>
         </div>
       </div>
       <h3>🎒 הציוד שלי</h3>

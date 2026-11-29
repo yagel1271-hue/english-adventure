@@ -1,5 +1,5 @@
 import { useStore } from './state/store';
-import { Profiles, NewProfile, Placement } from './ui/screens/Start';
+import { Profiles, NewProfile, Placement, EditHero } from './ui/screens/Start';
 import { MapScreen, ZoneScreen } from './ui/screens/World';
 import { Run } from './ui/screens/Run';
 import { House, Backpack } from './ui/screens/Home';
@@ -19,6 +19,7 @@ export default function App() {
     case 'run': return <Run key={screen.nonce ?? 0} screen={screen} />;
     case 'house': return <House />;
     case 'backpack': return <Backpack />;
+    case 'editHero': return <EditHero />;
     case 'parent': return <Parent />;
   }
 }

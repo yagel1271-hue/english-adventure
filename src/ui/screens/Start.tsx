@@ -18,15 +18,18 @@ export function Profiles() {
       <h2>מי משחק?</h2>
       <div className="profiles">
         {data.profiles.map((p) => (
-          <button key={p.id} className="profile-card" onClick={() => {
-            sfx.click();
-            selectProfile(p.id);
-            go(p.placementDone ? { name: 'map' } : { name: 'placement' });
-          }}>
-            <Hero avatar={p.avatar} size={88} />
-            <b>{p.name}</b>
-            <small>🪙 {p.wallet.coins} 💎 {p.wallet.diamonds}</small>
-          </button>
+          <div key={p.id} className="profile-wrap">
+            <button className="profile-card" onClick={() => {
+              sfx.click();
+              selectProfile(p.id);
+              go(p.placementDone ? { name: 'map' } : { name: 'placement' });
+            }}>
+              <Hero avatar={p.avatar} size={88} />
+              <b>{p.name}</b>
+              <small>🪙 {p.wallet.coins} 💎 {p.wallet.diamonds}</small>
+            </button>
+            <button className="edit-hero" aria-label="עיצוב הגיבור" title="עיצוב הגיבור" onClick={() => { sfx.click(); selectProfile(p.id); go({ name: 'editHero' }); }}>✏️</button>
+          </div>
         ))}
         <button className="profile-card new" onClick={() => go({ name: 'newProfile' })}>
           <span className="plus">＋</span>
@@ -43,11 +46,8 @@ const HAIRS = ['#2b1a0e', '#6b3b1f', '#d9a441', '#c0392b', '#111111', '#e8e8e8']
 const SHIRTS = ['#2e86de', '#27ae60', '#e74c3c', '#9b59d0', '#f39c12', '#16a085', '#ff7eb6'];
 const PANTS = ['#34495e', '#2c3e50', '#795548', '#1e3a8a', '#555555'];
 
-export function NewProfile() {
-  const { createProfile, go } = useStore();
-  const [name, setName] = useState('');
-  const [step, setStep] = useState(0);
-  const [a, setA] = useState<Avatar>({ skin: SKINS[1], hair: HAIRS[0], shirt: SHIRTS[0], pants: PANTS[0] });
+/** Hero designer: colours for skin, hair, shirt and pants, with a live preview. */
+export function AvatarMaker({ a, setA }: { a: Avatar; setA: (a: Avatar) => void }) {
   const row = (label: string, list: string[], key: keyof Avatar) => (
     <div className="swatch-row">
       <span>{label}</span>
@@ -56,6 +56,43 @@ export function NewProfile() {
       ))}
     </div>
   );
+  return (
+    <div className="avatar-maker card">
+      <div className="avatar-preview"><Hero avatar={a} size={180} /></div>
+      <div className="col">
+        {row('עור', SKINS, 'skin')}
+        {row('שיער', HAIRS, 'hair')}
+        {row('חולצה', SHIRTS, 'shirt')}
+        {row('מכנסיים', PANTS, 'pants')}
+      </div>
+    </div>
+  );
+}
+
+/** Edit an existing hero: name and look. Progress is not touched. */
+export function EditHero() {
+  const p = useProfile();
+  const { update, go } = useStore();
+  const [name, setName] = useState(p.name);
+  const [a, setA] = useState<Avatar>(p.avatar);
+  return (
+    <div className="screen start-screen">
+      <Pixi he="כאן אפשר לשנות את השם ואת המראה של הגיבור. ההתקדמות נשארת כמו שהיא!" />
+      <input className="name-input" value={name} maxLength={14} onChange={(e) => setName(e.target.value)} placeholder="שם הגיבור" />
+      <AvatarMaker a={a} setA={setA} />
+      <div className="row center">
+        <Btn color="stone" onClick={() => go({ name: 'backpack' })}>ביטול</Btn>
+        <Btn big color="gold" disabled={!name.trim()} onClick={() => { update((x) => { x.name = name.trim(); x.avatar = a; }); sfx.unlock(); go({ name: 'backpack' }); }}>שמירה ✓</Btn>
+      </div>
+    </div>
+  );
+}
+
+export function NewProfile() {
+  const { createProfile, go } = useStore();
+  const [name, setName] = useState('');
+  const [step, setStep] = useState(0);
+  const [a, setA] = useState<Avatar>({ skin: SKINS[1], hair: HAIRS[0], shirt: SHIRTS[0], pants: PANTS[0] });
   return (
     <div className="screen start-screen">
       {step === 0 ? (
@@ -70,15 +107,7 @@ export function NewProfile() {
       ) : (
         <>
           <Pixi he={`יופי, ${name}! עכשיו בחרו איך הגיבור נראה`} />
-          <div className="avatar-maker card">
-            <div className="avatar-preview"><Hero avatar={a} size={180} /></div>
-            <div className="col">
-              {row('עור', SKINS, 'skin')}
-              {row('שיער', HAIRS, 'hair')}
-              {row('חולצה', SHIRTS, 'shirt')}
-              {row('מכנסיים', PANTS, 'pants')}
-            </div>
-          </div>
+          <AvatarMaker a={a} setA={setA} />
           <div className="row center">
             <Btn color="stone" onClick={() => setStep(0)}>חזרה</Btn>
             <Btn big color="gold" onClick={() => { createProfile(name.trim(), a); sfx.unlock(); go({ name: 'placement' }); }}>יוצאים להרפתקה! 🚀</Btn>

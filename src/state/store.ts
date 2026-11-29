@@ -14,6 +14,7 @@ export type Screen =
   | { name: 'run'; mode: 'unit' | 'boss' | 'review'; zoneId?: string; unitId?: string; nonce?: number }
   | { name: 'house' }
   | { name: 'backpack' }
+  | { name: 'editHero' }
   | { name: 'parent' };
 
 interface State {
