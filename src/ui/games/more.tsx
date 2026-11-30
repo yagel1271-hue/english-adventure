@@ -126,7 +126,9 @@ export function Speak({ task, onDone, speechOn }: GameProps<'speak'>) {
   async function mic() {
     setState('listening');
     const heard = await listenOnce();
-    const v = heard.length ? checkSpeech(heard, text) : 'miss';
+    const targets = [text, it.en];
+    const order = { match: 2, close: 1, miss: 0 } as const;
+    const v = heard.length ? targets.map((t) => checkSpeech(heard, t)).sort((x, y) => order[y] - order[x])[0] : 'miss';
     const t = tries + 1;
     setTries(t);
     setState(v);

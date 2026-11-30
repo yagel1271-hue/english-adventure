@@ -484,7 +484,11 @@ const LETTER_EXAMPLES: Record<string, [string, string]> = {
   z: ['zebra', '🦓'],
 };
 // How TTS should say the letter name (single letters are sometimes read as words).
-const LETTER_SAY: Record<string, string> = { a: 'A.', i: 'I.', o: 'O.' };
+// Spelled the way the letter's NAME sounds, so speech engines never read "A" as the word "a" ("uh").
+const LETTER_SAY: Record<string, string> = {
+  a: 'ay', b: 'bee', c: 'see', d: 'dee', e: 'ee', f: 'eff', g: 'jee', h: 'aitch', i: 'eye', j: 'jay', k: 'kay', l: 'ell', m: 'em',
+  n: 'en', o: 'oh', p: 'pee', q: 'queue', r: 'are', s: 'ess', t: 'tee', u: 'you', v: 'vee', w: 'double you', x: 'ex', y: 'why', z: 'zee',
+};
 
 function parse(cat: string, text: string): Item[] {
   return text

@@ -5,7 +5,7 @@ import { newProfile, today } from '../../engine/model';
 import { isHard, isKnown, learnedCount, maxBox, totals, unitProgress } from '../../engine/srs';
 import { useStore } from '../../state/store';
 import { exportBackup, hashPin, newSalt, parseBackup } from '../../services/storage';
-import { englishVoices, hebrewVoiceAvailable, recognitionSupported, sayEn } from '../../services/audio';
+import { hebrewVoiceAvailable, rankedEnglishVoices, recognitionSupported, sayEn } from '../../services/audio';
 import { Bar, Btn, En, Hero, Icon } from '../common';
 import type { Skill } from '../../content';
 import { WORLDS } from '../../content/worlds';
@@ -257,7 +257,7 @@ function Report({ p }: { p: Profile }) {
 
 function SettingsTab({ p }: { p: Profile | null }) {
   const { updateProfileById, data, setDevice } = useStore();
-  const voices = englishVoices();
+  const voices = rankedEnglishVoices();
   const set = (fn: (x: Profile) => void) => p && updateProfileById(p.id, fn);
 
   return (
@@ -302,10 +302,10 @@ function SettingsTab({ p }: { p: Profile | null }) {
         <h3>הגדרות המכשיר (לכל השחקנים)</h3>
         <label className="set-row">קול באנגלית
           <select value={data.device.voiceURI ?? ''} onChange={(e) => setDevice({ voiceURI: e.target.value || undefined })}>
-            <option value="">אוטומטי</option>
-            {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
+            <option value="">אוטומטי (הקול הטוב ביותר במכשיר{voices[0] ? `: ${voices[0].name}` : ''})</option>
+            {voices.map((v, i) => <option key={v.voiceURI} value={v.voiceURI}>{i < 3 ? '⭐ ' : ''}{v.name} ({v.lang})</option>)}
           </select>
-          <Btn color="blue" onClick={() => sayEn('Hello! I am your English helper. The cow is brown.')}>🔊 בדיקה</Btn>
+          <Btn color="blue" onClick={() => sayEn('Hello! A, B, C. The cow is brown.')}>🔊 בדיקה</Btn>
         </label>
         <label className="set-row">מהירות דיבור
           <input type="range" min={0.6} max={1.1} step={0.05} value={data.device.rate} onChange={(e) => setDevice({ rate: Number(e.target.value) })} />
@@ -317,6 +317,7 @@ function SettingsTab({ p }: { p: Profile | null }) {
             <option value="1">פעיל</option>
           </select>
         </label>
+        <small className="muted">טיפ: הקולות הטבעיים ביותר נמצאים בדפדפן Edge, בקולות שבשמם מופיע "Natural". ב-Chrome מומלץ הקול "Google US English".</small>
         {!hebrewVoiceAvailable() && <small className="muted">לא נמצא קול עברי במכשיר הזה, ולכן הקראה בעברית לא תישמע.</small>}
         <label className="set-row">צלילי משחק
           <select value={data.device.sfx ? '1' : '0'} onChange={(e) => setDevice({ sfx: e.target.value === '1' })}>

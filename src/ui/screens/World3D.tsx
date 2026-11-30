@@ -13,7 +13,7 @@ import {
 import { Game, type EntInfo, type Learnable } from '../../world3d/game';
 import { ANIMAL_IDS, ANIMAL_SOUND } from '../../world3d/models';
 import { startMusic, stopMusic } from '../../world3d/music';
-import { sayEn, stopSpeech } from '../../services/audio';
+import { rankedEnglishVoices, sayEn, stopSpeech } from '../../services/audio';
 import { sfx } from '../../services/sfx';
 import { useProfile, useStore } from '../../state/store';
 import { Bar, Btn, En, Hero, Icon, PixiFace, SpeakBtn } from '../common';
@@ -523,6 +523,16 @@ export function World3D() {
                 <Btn color="stone" onClick={() => setDevice({ sfx: !data.device.sfx })}>{data.device.sfx ? '🔔 צלילים: פועל' : '🔕 צלילים: כבוי'}</Btn>
                 <Btn color="stone" onClick={() => { const v = data.device.music === false; setDevice({ music: v }); v ? startMusic(() => !!gameRef.current?.isNight()) : stopMusic(); }}>{data.device.music === false ? '🎵 מוזיקה: כבויה' : '🎵 מוזיקה: פועלת'}</Btn>
                 <Btn color="stone" onClick={() => { const q = (data.device.quality ?? 'high') === 'high' ? 'low' : 'high'; setDevice({ quality: q }); gameRef.current?.setQuality(q); }}>{(data.device.quality ?? 'high') === 'high' ? '✨ גרפיקה: גבוהה' : '⚡ גרפיקה: מהירה'}</Btn>
+              </div>
+              <div className="row center">
+                <Btn color="blue" onClick={() => {
+                  const vs = rankedEnglishVoices().slice(0, 6);
+                  if (!vs.length) return;
+                  const cur = vs.findIndex((v) => v.voiceURI === data.device.voiceURI);
+                  const next = vs[(cur + 1) % vs.length];
+                  setDevice({ voiceURI: next.voiceURI });
+                  setTimeout(() => sayEn('Hello! A, B, C. What animal am I?'), 50);
+                }}>🔊 החלפת קול באנגלית ({(rankedEnglishVoices().find((v) => v.voiceURI === data.device.voiceURI) ?? rankedEnglishVoices()[0])?.name.replace(/Microsoft |Google /, '').slice(0, 22) ?? 'אין'})</Btn>
               </div>
               <div className="row center">
                 <Btn color="red" onClick={() => go({ name: 'profiles' })}>👥 החלפת שחקן</Btn>
