@@ -436,7 +436,7 @@ export function World3D() {
         </div>
       )}
       {touch && !modal && <TouchControls game={gameRef} />}
-      {!touch && !modal && <button className="w3d-help" onClick={() => setModal({ type: 'keys' })}>⌨️ W A S D: הליכה · Shift: ריצה · רווח: קפיצה · E: דיבור/פעולה · F: הנפת חרב · עכבר: מצלמה · לחצו כאן לכל המקשים</button>}
+      {!touch && !modal && <button className="w3d-help" onClick={() => setModal({ type: 'keys' })}>⌨️ W A S D / חיצים: הליכה · Shift: ריצה · רווח: קפיצה · E: פעולה · F או קליק: חרב ⚔️ · גרירה: מצלמה · כל המקשים</button>}
       {modal && renderModal()}
     </div>
   );
@@ -558,7 +558,7 @@ export function World3D() {
                   <tr><td><kbd>Shift</kbd> (להחזיק)</td><td>ריצה</td><td>🏃</td></tr>
                   <tr><td><kbd>רווח</kbd></td><td>קפיצה</td><td>⤒</td></tr>
                   <tr><td><kbd>E</kbd> או <kbd>Enter</kbd></td><td>לדבר עם דמות, לגעת בחיה או בקריסטל, לאסוף, לפתוח תיבה</td><td>✋</td></tr>
-                  <tr><td><kbd>F</kbd></td><td>הנפת חרב: חותכת דשא, ונגיעה בקריסטל או בתיבה פותחת שאלה</td><td>⚔️</td></tr>
+                  <tr><td><kbd>F</kbd> או קליק בעכבר</td><td>הנפת חרב: חותכת דשא, ונגיעה בקריסטל או בתיבה פותחת שאלה</td><td>⚔️</td></tr>
                   <tr><td>גרירת עכבר</td><td>סיבוב המצלמה</td><td>גרירת אצבע בצד ימין</td></tr>
                   <tr><td>גלגלת העכבר</td><td>התקרבות והתרחקות</td><td></td></tr>
                   <tr><td>📜</td><td>רשימת המשימות</td><td>📜</td></tr>

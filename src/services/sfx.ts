@@ -37,4 +37,5 @@ export const sfx = {
   win: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.12, 0.2)),
   place: () => tone(180, 0, 0.08, 'triangle', 0.12),
   flip: () => tone(520, 0, 0.05, 'sine', 0.08),
+  swing: () => { tone(900, 0, 0.06, 'sawtooth', 0.05); tone(500, 0.04, 0.08, 'sawtooth', 0.04); tone(260, 0.09, 0.08, 'triangle', 0.05); },
 };

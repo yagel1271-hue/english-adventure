@@ -7,6 +7,7 @@ import type { WorldDef } from '../content/worlds';
 import { buildTerrain, N, WATER, tIdx, type Terrain } from './terrain';
 import { Animal, Humanoid, chest, collectible, crystal, fence, flowerGeometry, gateModel, grassTuftGeometry, house, iconBlock, marker, portalModel, rockGeometry, treeGeometry, type Look } from './models';
 import { Vox, VOX_MAT, textSprite } from './voxel';
+import { sfx } from '../services/sfx';
 
 export type EntKind = 'npc' | 'animal' | 'crystal' | 'block' | 'flower' | 'chest' | 'collect' | 'boss' | 'portal' | 'review' | 'gate';
 
@@ -741,24 +742,31 @@ export class Game {
   }
 
   // ------------------------------------------------------------ input
+  // Physical keys (e.code), so the controls work with a Hebrew keyboard layout too.
   private onKey = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    const k = e.key.toLowerCase();
+    const c = e.code;
     if (e.type === 'keydown') {
       if (this.paused) return;
-      this.keys.add(k);
-      if (k === ' ') { e.preventDefault(); this.jump(); }
-      if (k === 'e' || k === 'enter') this.interact();
-      if (k === 'f') this.swing();
-    } else this.keys.delete(k);
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) e.preventDefault();
+      if (e.repeat && (c === 'Space' || c === 'KeyF' || c === 'KeyE')) return;
+      this.keys.add(c);
+      if (c === 'Space') this.jump();
+      if (c === 'KeyE' || c === 'Enter' || c === 'NumpadEnter') this.interact();
+      if (c === 'KeyF' || c === 'KeyQ') this.swing();
+    } else this.keys.delete(c);
   };
 
   private bindInput() {
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKey);
     const el = this.renderer.domElement;
+    let down = { x: 0, y: 0, t: 0, moved: 0 };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button === 2) { this.swing(); return; }
       if (this.drag) return;
+      down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
       this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
       el.setPointerCapture(e.pointerId);
     });
@@ -769,7 +777,12 @@ export class Game {
       this.drag.x = e.clientX;
       this.drag.y = e.clientY;
     });
-    const up = (e: PointerEvent) => { if (this.drag?.id === e.pointerId) this.drag = null; };
+    const up = (e: PointerEvent) => {
+      if (this.drag?.id !== e.pointerId) return;
+      this.drag = null;
+      // a short click without dragging swings the sword (mouse only; touch has its own button)
+      if (e.pointerType === 'mouse' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 350) this.swing();
+    };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', (e) => { e.preventDefault(); this.dist = Math.max(3.5, Math.min(14, this.dist + e.deltaY * 0.01)); }, { passive: false });
@@ -786,13 +799,18 @@ export class Game {
   swing() {
     if (this.paused || this.swingCd > 0) return;
     this.swingCd = 0.45;
+    // turn toward a nearby object first, so a child does not have to aim
+    const target = this.near && ['crystal', 'block', 'chest', 'boss', 'animal', 'flower'].includes(this.near.kind) ? this.near : null;
+    if (target) this.facing = Math.atan2(target.x - this.pos.x, target.z - this.pos.z);
+    this.player.root.rotation.y = this.facing;
     this.player.play('slash', 0.4);
+    sfx.swing();
     const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
     const hx = this.pos.x + fx * 1.1, hz = this.pos.z + fz * 1.1;
     // arc of sparkles in front of the hero
     for (let i = -3; i <= 3; i++) {
       const a = this.facing + i * 0.25;
-      this.parts.push({ p: new THREE.Vector3(this.pos.x + Math.sin(a) * 1.1, this.pos.y + 1.1, this.pos.z + Math.cos(a) * 1.1), v: new THREE.Vector3(Math.sin(a) * 1.5, 1, Math.cos(a) * 1.5), life: 0.35, c: new THREE.Color('#e3f2fd'), s: 0.9 });
+      for (const r of [0.9, 1.3]) this.parts.push({ p: new THREE.Vector3(this.pos.x + Math.sin(a) * r, this.pos.y + 1.0 + (i + 3) * 0.05, this.pos.z + Math.cos(a) * r), v: new THREE.Vector3(Math.sin(a) * 2, 0.6, Math.cos(a) * 2), life: 0.3, c: new THREE.Color(i % 2 ? '#ffffff' : '#90caf9'), s: 1.2 });
     }
     // cut grass
     if (this.tufts) {
@@ -806,11 +824,7 @@ export class Game {
       this.tufts.mesh.instanceMatrix.needsUpdate = true;
     }
     // a nearby object in front: treat the hit as "interact"
-    if (this.near && ['crystal', 'block', 'chest', 'boss', 'animal', 'flower'].includes(this.near.kind)) {
-      const e = this.near;
-      const dot = (e.x - this.pos.x) * fx + (e.z - this.pos.z) * fz;
-      if (dot > -0.3) setTimeout(() => this.interact(), 260);
-    }
+    if (target) setTimeout(() => { if (this.near === target) this.interact(); }, 260);
   }
 
   jump() {
@@ -858,15 +872,16 @@ export class Game {
     this.swingCd = Math.max(0, this.swingCd - dt);
     let ix = 0, iz = 0;
     if (!this.paused) {
-      if (this.keys.has('w') || this.keys.has('arrowup')) iz += 1;
-      if (this.keys.has('s') || this.keys.has('arrowdown')) iz -= 1;
-      if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;
-      if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
+      const K = (...codes: string[]) => codes.some((c) => this.keys.has(c));
+      if (K('KeyW', 'ArrowUp')) iz += 1;
+      if (K('KeyS', 'ArrowDown')) iz -= 1;
+      if (K('KeyA', 'ArrowLeft')) ix -= 1;
+      if (K('KeyD', 'ArrowRight')) ix += 1;
       ix += this.touchMove.x;
       iz += this.touchMove.y;
     }
     const mag = Math.min(1, Math.hypot(ix, iz));
-    const run = this.keys.has('shift') || this.touchRun;
+    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchRun;
     const inWater = this.terrain.isWater(this.pos.x, this.pos.z) && this.pos.y < WATER;
     const speed = (run ? 6.8 : 4.2) * this.opts.ability.speed * (inWater ? 0.6 : 1);
     let mx = 0, mz = 0;
