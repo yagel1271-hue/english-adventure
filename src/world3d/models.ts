@@ -5,7 +5,7 @@ import { GEAR_BY_ID } from '../content/worlds';
 
 // ---------------------------------------------------------------- humanoid
 export interface Look { skin: string; hair: string; shirt: string; pants: string; hat?: string }
-export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'happy' | 'sad' | 'pickup' | 'tool' | 'reward' | 'talk' | 'wave';
+export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'happy' | 'sad' | 'pickup' | 'tool' | 'reward' | 'talk' | 'wave' | 'slash';
 
 export class Humanoid {
   root = new THREE.Group();
@@ -142,6 +142,7 @@ export class Humanoid {
       case 'sad': this.head.rotation.x = 0.5; this.armL.rotation.z = 0.1; this.armR.rotation.z = -0.1; this.body.rotation.x = 0.15; break;
       case 'pickup': { const k = Math.sin(Math.min(1, ot / 0.6) * Math.PI); this.body.rotation.x = k * 0.7; this.armR.rotation.x = -k * 1.4; this.armL.rotation.x = -k * 1.4; this.head.rotation.x = k * 0.3; break; }
       case 'tool': { const k = Math.sin(Math.min(1, ot / 0.5) * Math.PI); this.armR.rotation.x = -2.6 + k * 2.4; break; }
+      case 'slash': { const k = Math.min(1, ot / 0.32); this.armR.rotation.x = -1.5; this.armR.rotation.z = 1.3 - k * 2.6; this.body.rotation.y = 0.5 - k * 1.0; this.armL.rotation.x = -0.4; break; }
       case 'talk': this.head.rotation.x = Math.sin(t * 8) * 0.08; this.armR.rotation.x = -0.4 + Math.sin(t * 4) * 0.2; break;
       case 'wave': this.armR.rotation.z = -2.6 + Math.sin(t * 10) * 0.3; break;
     }

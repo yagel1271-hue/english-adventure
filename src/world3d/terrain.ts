@@ -183,9 +183,22 @@ export function buildTerrain(w: WorldDef, seed = 1): Terrain & { paths: Set<numb
   for (const [type, arr] of Object.entries(cubes)) {
     const n = arr.length / 3;
     const mesh = new THREE.InstancedMesh(geo, mats[type], n);
+    const col = new THREE.Color();
     for (let k = 0; k < n; k++) {
-      m4.makeTranslation(arr[k * 3] + 0.5, arr[k * 3 + 1] + 0.5, arr[k * 3 + 2] + 0.5);
+      const x = arr[k * 3], y = arr[k * 3 + 1], z = arr[k * 3 + 2];
+      m4.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
       mesh.setMatrixAt(k, m4);
+      // soft ambient occlusion: darker next to higher ground and deeper down
+      let occ = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const xx = x + dx, zz = z + dz;
+        if (xx >= 0 && zz >= 0 && xx < N && zz < N && h[idx(xx, zz)] > y + 1) occ++;
+      }
+      const depth = h[idx(x, z)] - 1 - y;
+      const jitter = 0.96 + (((x * 73856093) ^ (z * 19349663) ^ (y * 83492791)) & 15) / 200;
+      const f = Math.max(0.6, (1 - occ * 0.055 - Math.min(depth, 4) * 0.05) * jitter);
+      mesh.setColorAt(k, col.setRGB(f, f, f));
     }
     mesh.receiveShadow = true;
     mesh.castShadow = type !== 'cloud';

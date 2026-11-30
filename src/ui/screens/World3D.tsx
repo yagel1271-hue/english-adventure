@@ -29,7 +29,8 @@ type Modal =
   | { type: 'quests' }
   | { type: 'menu' }
   | { type: 'msg'; title: string; he: string; en?: string; icon?: string }
-  | { type: 'timeup' };
+  | { type: 'timeup' }
+  | { type: 'keys' };
 
 const FLOWER_COLORS: Record<string, string> = { c_red: '#e53935', c_blue: '#1e6fd9', c_yellow: '#fdd835', c_pink: '#f48fb1', c_purple: '#8e24aa', c_white: '#fafafa', c_orange: '#fb8c00' };
 const COUNT_EN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -401,6 +402,7 @@ export function World3D() {
         <div className="w3d-btns">
           <button className="hud-btn" title="משימות" onClick={() => setModal({ type: 'quests' })}>📜</button>
           <button className="hud-btn" title="ציוד" onClick={() => setModal({ type: 'gear' })}>🎒</button>
+          <button className="hud-btn" title="מקשים" onClick={() => setModal({ type: 'keys' })}>⌨️</button>
           <button className="hud-btn" title="תפריט" onClick={() => setModal({ type: 'menu' })}>☰</button>
         </div>
       </div>
@@ -434,7 +436,7 @@ export function World3D() {
         </div>
       )}
       {touch && !modal && <TouchControls game={gameRef} />}
-      {!touch && !modal && <div className="w3d-help">WASD / חיצים: הליכה · Shift: ריצה · רווח: קפיצה · E: אינטראקציה · גרירת עכבר: מצלמה</div>}
+      {!touch && !modal && <button className="w3d-help" onClick={() => setModal({ type: 'keys' })}>⌨️ W A S D: הליכה · Shift: ריצה · רווח: קפיצה · E: דיבור/פעולה · F: הנפת חרב · עכבר: מצלמה · לחצו כאן לכל המקשים</button>}
       {modal && renderModal()}
     </div>
   );
@@ -539,6 +541,33 @@ export function World3D() {
               <p className="pre">{m.he}</p>
               {m.en && <div className="row center"><En className="sentence-big">{m.en}</En><SpeakBtn text={m.en} /></div>}
               <Btn big onClick={close}>המשך ⬅</Btn>
+            </div>
+          </div>
+        );
+      case 'keys':
+        return (
+          <div className="w3d-modal">
+            <div className="w3d-sheet narrow">
+              <div className="enc-head"><b>⌨️ איך משחקים</b><button className="x-btn small" onClick={close}>✕</button></div>
+              <table className="keys">
+                <tbody>
+                  <tr><td><kbd>W</kbd> <kbd>↑</kbd></td><td>הליכה קדימה</td><td>🕹️ ג'ויסטיק</td></tr>
+                  <tr><td><kbd>S</kbd> <kbd>↓</kbd></td><td>הליכה אחורה</td><td>🕹️ ג'ויסטיק</td></tr>
+                  <tr><td><kbd>A</kbd> <kbd>←</kbd></td><td>הליכה שמאלה</td><td>🕹️ ג'ויסטיק</td></tr>
+                  <tr><td><kbd>D</kbd> <kbd>→</kbd></td><td>הליכה ימינה</td><td>🕹️ ג'ויסטיק</td></tr>
+                  <tr><td><kbd>Shift</kbd> (להחזיק)</td><td>ריצה</td><td>🏃</td></tr>
+                  <tr><td><kbd>רווח</kbd></td><td>קפיצה</td><td>⤒</td></tr>
+                  <tr><td><kbd>E</kbd> או <kbd>Enter</kbd></td><td>לדבר עם דמות, לגעת בחיה או בקריסטל, לאסוף, לפתוח תיבה</td><td>✋</td></tr>
+                  <tr><td><kbd>F</kbd></td><td>הנפת חרב: חותכת דשא, ונגיעה בקריסטל או בתיבה פותחת שאלה</td><td>⚔️</td></tr>
+                  <tr><td>גרירת עכבר</td><td>סיבוב המצלמה</td><td>גרירת אצבע בצד ימין</td></tr>
+                  <tr><td>גלגלת העכבר</td><td>התקרבות והתרחקות</td><td></td></tr>
+                  <tr><td>📜</td><td>רשימת המשימות</td><td>📜</td></tr>
+                  <tr><td>🎒</td><td>ציוד: ללבוש חרב, מגן, קסדה</td><td>🎒</td></tr>
+                  <tr><td>☰</td><td>תפריט: עולמות, משימות קלאסיות, בית, צלילים, גרפיקה</td><td>☰</td></tr>
+                </tbody>
+              </table>
+              <small className="muted">העמודה הימנית: מחשב. העמודה השמאלית: טאבלט.</small>
+              <Btn big onClick={close}>הבנתי! ⬅</Btn>
             </div>
           </div>
         );
@@ -777,6 +806,7 @@ function TouchControls({ game }: { game: React.MutableRefObject<Game | null> }) 
       </div>
       <div className="cam-pad" onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); cam.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; }} onPointerMove={(e) => { if (!cam.current) return; game.current?.rotateCamera(e.clientX - cam.current.x, e.clientY - cam.current.y); cam.current.x = e.clientX; cam.current.y = e.clientY; }} onPointerUp={() => (cam.current = null)} />
       <div className="touch-btns">
+        <button className="tb sword" onClick={() => game.current?.swing()}>⚔️</button>
         <button className={`tb ${run ? 'on' : ''}`} onClick={() => { const v = !run; setRun(v); game.current?.setTouchRun(v); }}>🏃</button>
         <button className="tb" onClick={() => game.current?.jump()}>⤒</button>
       </div>

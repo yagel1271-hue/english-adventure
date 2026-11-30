@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { WorldDef } from '../content/worlds';
 import { buildTerrain, N, WATER, tIdx, type Terrain } from './terrain';
 import { Animal, Humanoid, chest, collectible, crystal, fence, flowerGeometry, gateModel, grassTuftGeometry, house, iconBlock, marker, portalModel, rockGeometry, treeGeometry, type Look } from './models';
@@ -68,12 +72,19 @@ export class Game {
   paused = false;
   near: Ent | null = null;
   time = 0.28; // day time 0..1 (0.25 = morning)
-  private sun = new THREE.DirectionalLight('#fff4d6', 2.2);
-  private hemi = new THREE.HemisphereLight('#cfe8ff', '#4a6a3a', 1.1);
+  private sun = new THREE.DirectionalLight('#fff1d0', 2.8);
+  private hemi = new THREE.HemisphereLight('#d6ecff', '#5a7a3a', 1.35);
   private stars: THREE.Points;
   private fireflies: THREE.Points;
   private water?: THREE.Mesh;
   private clouds = new THREE.Group();
+  private composer?: EffectComposer;
+  private skyDome!: THREE.Mesh;
+  private sunDisc!: THREE.Sprite;
+  private moonDisc!: THREE.Sprite;
+  private pollen!: THREE.Points;
+  private tufts?: { mesh: THREE.InstancedMesh; pts: [number, number][]; cut: Set<number> };
+  private swingCd = 0;
   private particles: THREE.InstancedMesh;
   private parts: { p: THREE.Vector3; v: THREE.Vector3; life: number; c: THREE.Color; s: number }[] = [];
   private raf = 0;
@@ -98,12 +109,15 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: opts.quality === 'high', powerPreference: 'high-performance' });
     this.applyQuality(opts.quality);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.touchAction = 'none';
     this.skyDay = new THREE.Color(w.sky.day);
     this.skyNight = new THREE.Color(w.sky.night);
     this.scene.background = this.skyDay.clone();
-    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 30, w.sky.fog ? 70 : 95);
+    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 34, w.sky.fog ? 72 : 100);
+    this.buildSky();
 
     // lights
     this.scene.add(this.hemi);
@@ -146,9 +160,64 @@ export class Game {
     this.buildArena(opts.gateOpen, opts.bossDone);
 
     this.bindInput();
+    this.setupComposer();
     this.resize();
     window.addEventListener('resize', this.resize);
     this.loop();
+  }
+
+  // ------------------------------------------------------------ sky and post-processing
+  private buildSky() {
+    // gradient dome: horizon colour below, deeper colour above
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } },
+      vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying float h; void main(){ float k = smoothstep(-0.05, 0.6, h); gl_FragColor = vec4(mix(bottom, top, k), 1.0); }',
+      side: THREE.BackSide, depthWrite: false, fog: false,
+    });
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(160, 24, 12), mat);
+    this.skyDome.renderOrder = -1;
+    this.scene.add(this.skyDome);
+    const disc = (color: string, glow: string) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      const grd = g.createRadialGradient(64, 64, 10, 64, 64, 64);
+      grd.addColorStop(0, color);
+      grd.addColorStop(0.35, color);
+      grd.addColorStop(0.45, glow);
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 128);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), fog: false, depthWrite: false, transparent: true }));
+      s.scale.set(22, 22, 1);
+      this.scene.add(s);
+      return s;
+    };
+    this.sunDisc = disc('#fffbe6', 'rgba(255,230,150,0.45)');
+    this.moonDisc = disc('#eef3ff', 'rgba(180,200,255,0.3)');
+    this.moonDisc.scale.set(14, 14, 1);
+    // pollen and leaves floating in the air near the player
+    const n = 120;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) pos.set([Math.random() * 30 - 15, Math.random() * 6, Math.random() * 30 - 15], i * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.pollen = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#fffbe0', size: 0.09, transparent: true, opacity: 0.8 }));
+    this.scene.add(this.pollen);
+  }
+
+  private setupComposer() {
+    if (this.opts.quality !== 'high') { this.composer = undefined; return; }
+    try {
+      const comp = new EffectComposer(this.renderer);
+      comp.addPass(new RenderPass(this.scene, this.camera));
+      comp.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.5, 0.9));
+      comp.addPass(new OutputPass());
+      this.composer = comp;
+    } catch {
+      this.composer = undefined;
+    }
   }
 
   // ------------------------------------------------------------ setup helpers
@@ -161,6 +230,8 @@ export class Game {
 
   setQuality(q: 'high' | 'low') {
     this.applyQuality(q);
+    this.opts.quality = q;
+    this.setupComposer();
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
@@ -206,7 +277,7 @@ export class Game {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(N / 4, N / 4);
     t.magFilter = THREE.NearestFilter;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(N, N), new THREE.MeshLambertMaterial({ map: t, transparent: true, opacity: 0.78 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(N, N, 64, 64), new THREE.MeshPhongMaterial({ map: t, transparent: true, opacity: 0.8, shininess: 90, specular: new THREE.Color('#cfe9ff') }));
     m.rotation.x = -Math.PI / 2;
     m.position.set(N / 2, WATER, N / 2);
     m.receiveShadow = true;
@@ -253,6 +324,8 @@ export class Game {
         const sc = 0.85 + ((x * 7 + z * 13) % 10) / 25;
         m4.compose(new THREE.Vector3(x, T.heightAt(x, z), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((x + z) % 4) * (Math.PI / 2)), new THREE.Vector3(sc, sc, sc));
         im.setMatrixAt(i, m4);
+        const v = 0.85 + ((x * 13 + z * 7) % 10) / 33;
+        im.setColorAt(i, new THREE.Color(v, v * (1 + ((x + z) % 3) * 0.03), v));
       });
       im.castShadow = true;
       im.receiveShadow = true;
@@ -274,10 +347,12 @@ export class Game {
       im.castShadow = true;
       im.receiveShadow = true;
       this.scene.add(im);
+      return { mesh: im, pts };
     };
     scatter(rockGeometry(w.palette.rock), L.mountains ? 50 : 25, 0.5);
     w.palette.flowers.forEach((c) => scatter(flowerGeometry(c), 22, 0));
-    scatter(grassTuftGeometry(new THREE.Color(w.palette.grass).multiplyScalar(0.8).getStyle()), 160, 0);
+    const tf = scatter(grassTuftGeometry(new THREE.Color(w.palette.grass).multiplyScalar(0.8).getStyle()), 260, 0, 1.4);
+    this.tufts = { ...tf, cut: new Set() };
 
     // drifting clouds (lower and more of them in the sky world)
     const cloudGeo = new Vox().box(0, 0, 0, 6, 1.2, 4, '#ffffff', false).box(1.5, 0.8, 0.5, 3.5, 1, 3, '#ffffff', false).box(-2, 0.4, -0.5, 3, 1, 2.5, '#f4f8ff', false).build();
@@ -570,6 +645,7 @@ export class Game {
 
   bossHit() {
     if (!this.boss?.rig) return;
+    this.player.play('slash', 0.4);
     this.boss.rig.play('sad', 0.6);
     this.burst(this.boss.x, this.terrain.heightAt(this.boss.x, this.boss.z) + 3, this.boss.z, '#ffffff', 25);
   }
@@ -673,6 +749,7 @@ export class Game {
       this.keys.add(k);
       if (k === ' ') { e.preventDefault(); this.jump(); }
       if (k === 'e' || k === 'enter') this.interact();
+      if (k === 'f') this.swing();
     } else this.keys.delete(k);
   };
 
@@ -703,6 +780,37 @@ export class Game {
   rotateCamera(dx: number, dy: number) {
     this.yaw -= dx * 0.008;
     this.pitch = Math.max(0.1, Math.min(1.2, this.pitch + dy * 0.005));
+  }
+
+  /** Swing the sword: cuts grass, hits the boss for fun, and starts a challenge with a nearby object. */
+  swing() {
+    if (this.paused || this.swingCd > 0) return;
+    this.swingCd = 0.45;
+    this.player.play('slash', 0.4);
+    const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
+    const hx = this.pos.x + fx * 1.1, hz = this.pos.z + fz * 1.1;
+    // arc of sparkles in front of the hero
+    for (let i = -3; i <= 3; i++) {
+      const a = this.facing + i * 0.25;
+      this.parts.push({ p: new THREE.Vector3(this.pos.x + Math.sin(a) * 1.1, this.pos.y + 1.1, this.pos.z + Math.cos(a) * 1.1), v: new THREE.Vector3(Math.sin(a) * 1.5, 1, Math.cos(a) * 1.5), life: 0.35, c: new THREE.Color('#e3f2fd'), s: 0.9 });
+    }
+    // cut grass
+    if (this.tufts) {
+      const m4 = new THREE.Matrix4().makeScale(0, 0, 0);
+      this.tufts.pts.forEach(([x, z], i) => {
+        if (this.tufts!.cut.has(i) || Math.hypot(x - hx, z - hz) > 1.2) return;
+        this.tufts!.cut.add(i);
+        this.tufts!.mesh.setMatrixAt(i, m4);
+        this.burst(x, this.terrain.heightAt(x, z) + 0.3, z, '#7cb342', 8);
+      });
+      this.tufts.mesh.instanceMatrix.needsUpdate = true;
+    }
+    // a nearby object in front: treat the hit as "interact"
+    if (this.near && ['crystal', 'block', 'chest', 'boss', 'animal', 'flower'].includes(this.near.kind)) {
+      const e = this.near;
+      const dot = (e.x - this.pos.x) * fx + (e.z - this.pos.z) * fz;
+      if (dot > -0.3) setTimeout(() => this.interact(), 260);
+    }
   }
 
   jump() {
@@ -747,6 +855,7 @@ export class Game {
   }
 
   private step(dt: number) {
+    this.swingCd = Math.max(0, this.swingCd - dt);
     let ix = 0, iz = 0;
     if (!this.paused) {
       if (this.keys.has('w') || this.keys.has('arrowup')) iz += 1;
@@ -763,7 +872,7 @@ export class Game {
     let mx = 0, mz = 0;
     if (mag > 0.05) {
       const a = Math.atan2(ix, iz);
-      const ang = this.yaw + Math.PI + a;
+      const ang = this.yaw + Math.PI - a;
       mx = Math.sin(ang) * speed * mag;
       mz = Math.cos(ang) * speed * mag;
       const target = Math.atan2(mx, mz);
@@ -901,10 +1010,23 @@ export class Game {
     this.time = (this.time + dt / 420) % 1; // a full day every 7 minutes
     const sunAng = (this.time - 0.25) * Math.PI * 2; // 0.25 = sunrise, 0.5 = noon
     // daylight 0..1 from the sun's height; never fully dark, for children
-    const k = Math.max(0.22, Math.min(1, Math.sin(sunAng) * 1.6 + 0.35));
+    const k = Math.max(0.34, Math.min(1, Math.sin(sunAng) * 1.6 + 0.4));
     const sky = this.skyNight.clone().lerp(this.skyDay, k);
+    const horizon = sky.clone().lerp(new THREE.Color(k < 0.6 ? '#ffb27a' : '#eaf6ff'), k < 0.6 ? 0.35 * (1 - Math.abs(k - 0.4) * 2) + 0.15 : 0.45);
     (this.scene.background as THREE.Color).copy(sky);
-    (this.scene.fog as THREE.Fog).color.copy(sky);
+    (this.scene.fog as THREE.Fog).color.copy(horizon);
+    const um = (this.skyDome.material as THREE.ShaderMaterial).uniforms;
+    (um.top.value as THREE.Color).copy(sky).multiplyScalar(0.85);
+    (um.bottom.value as THREE.Color).copy(horizon);
+    this.skyDome.position.copy(this.camera.position);
+    const dir = new THREE.Vector3(Math.cos(sunAng), Math.sin(sunAng), 0.35).normalize();
+    this.sunDisc.position.copy(this.camera.position).addScaledVector(dir, 140);
+    this.moonDisc.position.copy(this.camera.position).addScaledVector(dir, -140);
+    this.sunDisc.visible = dir.y > -0.1;
+    this.moonDisc.visible = dir.y < 0.1;
+    this.pollen.position.set(this.pos.x, this.pos.y, this.pos.z);
+    this.pollen.rotation.y += dt * 0.05;
+    (this.pollen.material as THREE.PointsMaterial).opacity = 0.3 + 0.5 * k;
     this.sun.intensity = 0.4 + 1.9 * k;
     this.sun.color.set(k < 0.5 ? '#9fb4ff' : '#fff4d6');
     this.hemi.intensity = 0.55 + 0.6 * k;
@@ -913,7 +1035,15 @@ export class Game {
     this.sun.target.position.copy(this.pos);
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, 0.9 - k * 1.6);
     (this.fireflies.material as THREE.PointsMaterial).opacity = Math.max(0, 0.9 - k * 1.5) * (0.6 + Math.sin(t * 4) * 0.4);
-    if (this.water) ((this.water.material as THREE.MeshLambertMaterial).map as THREE.Texture).offset.set(t * 0.02, t * 0.013);
+    if (this.water) {
+      ((this.water.material as THREE.MeshPhongMaterial).map as THREE.Texture).offset.set(t * 0.02, t * 0.013);
+      if (((t * 20) | 0) % 2 === 0) {
+        const pa = this.water.geometry.getAttribute('position');
+        for (let i = 0; i < pa.count; i++) pa.setZ(i, Math.sin(pa.getX(i) * 0.7 + t * 1.6) * 0.05 + Math.cos(pa.getY(i) * 0.6 + t * 1.2) * 0.05);
+        pa.needsUpdate = true;
+        this.water.geometry.computeVertexNormals();
+      }
+    }
     for (const c of this.clouds.children) { c.position.x += dt * 0.6; if (c.position.x > N + 10) c.position.x = -10; }
   }
 
@@ -933,7 +1063,8 @@ export class Game {
     this.updateParticles(dt);
     this.updateSky(dt, t);
     this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render(dt);
+    else this.renderer.render(this.scene, this.camera);
     // automatic low-graphics mode for slow computers
     if (!this.qualityChecked) {
       this.frameTimes.push(dt);
@@ -952,6 +1083,7 @@ export class Game {
   resize = () => {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
   };
