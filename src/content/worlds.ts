@@ -34,8 +34,16 @@ export interface NpcDef {
   hello: { en: string; he: string };
 }
 
+export type WorldTheme = 'meadow' | 'mine' | 'peaks' | 'castle' | 'sky';
+
 export interface WorldDef {
   id: string;
+  /** How the kingdom looks and feels (decorations, light, weather). */
+  theme: WorldTheme;
+  /** The kingdom's part of the main story (the Knowledge Stones), shown on the first visit. */
+  story: { he: string; en: string };
+  /** Monsters ("Muddles") that guard words in this kingdom. */
+  enemy: { name: string; nameEn: string; color: string; count: number };
   name: string;
   nameEn: string;
   stage: number;
@@ -65,7 +73,10 @@ const V = (pitch: number, rate = 0.85) => ({ pitch, rate });
 
 export const WORLDS: WorldDef[] = [
   {
-    id: 'w1', name: 'העמק הירוק', nameEn: 'Green Valley', stage: 1, zones: ['forest', 'village', 'farm'],
+    id: 'w1', name: 'העמק הירוק', nameEn: 'Green Valley', stage: 1, zones: ['forest', 'sounds', 'village', 'farm'],
+    theme: 'meadow',
+    story: { he: 'העמק הירוק איבד את אבן הידע הירוקה! בלי האבן, אנשי הכפר שוכחים מילים, ויצורי הבלבול הסגולים מסתובבים בעמק. עזרו לכפר, נצחו את הבלבולים, והחזירו את האבן מידי שומר היער!', en: 'The Green Stone of Knowledge is lost! Help the village and bring it back!' },
+    enemy: { name: 'בלבול סגול', nameEn: 'Purple Muddle', color: '#8e44ad', count: 6 },
     sky: { day: '#8fd3ff', night: '#1b2350' },
     palette: { grass: '#62b043', ground: '#8b5a2b', rock: '#8a8a8a', water: '#3c8ce8', leaves: '#3f8f2f', flowers: ['#e53935', '#1e6fd9', '#fdd835', '#f48fb1', '#8e24aa'] },
     layout: { hills: 0.5, lake: [58, 22, 9], village: [40, 52], farm: [20, 30], forest: [16, 58, 13], arena: [40, 12], spawn: [40, 68] },
@@ -123,12 +134,15 @@ export const WORLDS: WorldDef[] = [
         reward: { coins: 40, diamonds: 2 },
       },
     ],
-    boss: { name: 'שומר היער', nameEn: 'Forest Guardian', he: 'שומר היער הזקן חוסם את השער. ענו על השאלות שלו, וכל תשובה נכונה מחלישה את הקסם שלו!', color: '#3f8f2f', mastery: 0.3 },
+    boss: { name: 'שומר היער', nameEn: 'Forest Guardian', he: 'שומר היער הזקן חוסם את השער. ענו על השאלות שלו, וכל תשובה נכונה מחלישה את הקסם שלו!', color: '#3f8f2f', mastery: 0.15 },
   },
   {
     id: 'w2', name: 'מכרות הקריסטל', nameEn: 'Crystal Mines', stage: 2, zones: ['mine', 'lake'],
-    sky: { day: '#9fd9ff', night: '#162040' },
-    palette: { grass: '#7cb342', ground: '#795548', rock: '#7d7d7d', water: '#2f7fd8', leaves: '#2e7d32', flowers: ['#e53935', '#1e6fd9', '#fdd835', '#fafafa'] },
+    theme: 'mine',
+    story: { he: 'במכרות הקריסטל מסתתרת אבן הידע הכחולה. הקריסטלים נשמעים רק למי שמבין הוראות ויודע לחבר אותיות למילים. היזהרו מבלבולי האבן!', en: 'The Blue Stone is hidden deep in the Crystal Mines!' },
+    enemy: { name: 'בלבול אבן', nameEn: 'Rock Muddle', color: '#607d8b', count: 7 },
+    sky: { day: '#8f7fc4', night: '#1a1236', fog: 0.02 },
+    palette: { grass: '#6f8f3a', ground: '#5d4037', rock: '#a7a3b8', water: '#2f7fd8', leaves: '#2e6b32', flowers: ['#e53935', '#1e6fd9', '#fdd835', '#fafafa'] },
     layout: { hills: 0.8, lake: [24, 24, 12], mine: [58, 30], village: [44, 56], arena: [40, 10], spawn: [40, 68] },
     animals: ['frog', 'fox', 'bear', 'wolf', 'turtle', 'duck', 'penguin', 'crab', 'rabbit'],
     npcs: [
@@ -168,12 +182,15 @@ export const WORLDS: WorldDef[] = [
         reward: { coins: 60, diamonds: 3, gear: 'armor_iron' },
       },
     ],
-    boss: { name: 'גולם הסלע', nameEn: 'Rock Golem', he: 'גולם הסלע שומר על השער. כל מילה נכונה מפרקת עוד אבן ממנו!', color: '#8a8a8a', mastery: 0.3 },
+    boss: { name: 'גולם הסלע', nameEn: 'Rock Golem', he: 'גולם הסלע שומר על השער. כל מילה נכונה מפרקת עוד אבן ממנו!', color: '#8a8a8a', mastery: 0.15 },
   },
   {
     id: 'w3', name: 'הרי ההד', nameEn: 'Echo Mountains', stage: 3, zones: ['cave', 'mountains'],
-    sky: { day: '#b3dcff', night: '#141a3a', fog: 0.012 },
-    palette: { grass: '#8bc34a', ground: '#6d4c41', rock: '#9e9e9e', water: '#4a90e2', leaves: '#33691e', flowers: ['#ffffff', '#e53935', '#8e24aa'] },
+    theme: 'peaks',
+    story: { he: 'בהרי ההד כל מילה חוזרת כהד. אבן הידע הלבנה שומעת רק את מי שמקשיב היטב ואומר מילים בקול. הבלבולים הקפואים מנסים לבלבל את ההד!', en: 'In the Echo Mountains, listen well and speak out loud!' },
+    enemy: { name: 'בלבול קרח', nameEn: 'Ice Muddle', color: '#4fc3f7', count: 7 },
+    sky: { day: '#d6e8f5', night: '#1a2440', fog: 0.012 },
+    palette: { grass: '#9ccc65', ground: '#6d4c41', rock: '#b0bec5', water: '#4a90e2', leaves: '#2e5d2a', flowers: ['#ffffff', '#e53935', '#8e24aa'] },
     layout: { hills: 1, mountains: true, lake: [56, 50, 7], village: [30, 50], mine: [60, 24], arena: [40, 10], spawn: [40, 68] },
     animals: ['goat', 'eagle', 'bat', 'owl', 'wolf', 'bear', 'sheep'],
     npcs: [
@@ -205,12 +222,15 @@ export const WORLDS: WorldDef[] = [
         reward: { coins: 60, diamonds: 3, gear: 'helmet_iron' },
       },
     ],
-    boss: { name: 'דרקון ההד', nameEn: 'Echo Dragon', he: 'דרקון ההד חוזר על כל מילה. ענו נכון והוא יירדם וייתן לכם לעבור!', color: '#5c6bc0', mastery: 0.3 },
+    boss: { name: 'דרקון ההד', nameEn: 'Echo Dragon', he: 'דרקון ההד חוזר על כל מילה. ענו נכון והוא יירדם וייתן לכם לעבור!', color: '#5c6bc0', mastery: 0.15 },
   },
   {
     id: 'w4', name: 'טירת הספרים', nameEn: 'Castle of Books', stage: 4, zones: ['castle'],
-    sky: { day: '#a7c8ff', night: '#1a1638' },
-    palette: { grass: '#66bb6a', ground: '#6d4c41', rock: '#a59fb0', water: '#3f7fe0', leaves: '#2e7d32', flowers: ['#ffd54f', '#e53935', '#8e24aa'] },
+    theme: 'castle',
+    story: { he: 'בטירת הספרים האותיות התפזרו מהספרים! אבן הידע הסגולה תחזור רק כשתקראו משפטים וסיפורים. רוחות הדיו מסתובבות במסדרונות.', en: 'In the Castle of Books, read sentences and stories!' },
+    enemy: { name: 'רוח דיו', nameEn: 'Ink Muddle', color: '#37474f', count: 8 },
+    sky: { day: '#f2c88f', night: '#2a1a3a' },
+    palette: { grass: '#8db255', ground: '#6d4c41', rock: '#a59fb0', water: '#3f7fe0', leaves: '#5b8c2a', flowers: ['#ffd54f', '#e53935', '#8e24aa'] },
     layout: { hills: 0.3, castle: [40, 30], lake: [16, 50, 8], village: [56, 54], arena: [40, 8], spawn: [40, 68] },
     animals: ['horse', 'cat', 'dog', 'owl', 'dragon', 'mouse'],
     npcs: [
@@ -247,12 +267,15 @@ export const WORLDS: WorldDef[] = [
         reward: { coins: 60, diamonds: 3, gear: 'boots_gold' },
       },
     ],
-    boss: { name: 'רוח הספרייה', nameEn: 'Library Ghost', he: 'רוח הספרייה החביבה שואלת שאלות קריאה. ענו נכון והשער ייפתח!', color: '#b39ddb', mastery: 0.3 },
+    boss: { name: 'רוח הספרייה', nameEn: 'Library Ghost', he: 'רוח הספרייה החביבה שואלת שאלות קריאה. ענו נכון והשער ייפתח!', color: '#b39ddb', mastery: 0.15 },
   },
   {
     id: 'w5', name: 'איי השמיים', nameEn: 'Sky Islands', stage: 5, zones: ['sky'],
-    sky: { day: '#9ccfff', night: '#202a5c' },
-    palette: { grass: '#81c784', ground: '#8d6e63', rock: '#cfd8dc', water: '#64b5f6', leaves: '#43a047', flowers: ['#f48fb1', '#fff176', '#ce93d8'] },
+    theme: 'sky',
+    story: { he: 'באיי השמיים מחכה אבן הידע האחרונה, הזהובה. כאן משתמשים בכל מה שלמדתם: משפטים, שיחות והוראות. אחרי חמש האבנים, הממלכות יחזרו לזרוח!', en: 'The last Golden Stone waits in the Sky Islands!' },
+    enemy: { name: 'בלבול סערה', nameEn: 'Storm Muddle', color: '#5c6bc0', count: 8 },
+    sky: { day: '#5ec8ff', night: '#1c2a6a' },
+    palette: { grass: '#a5e07e', ground: '#a1887f', rock: '#eceff1', water: '#64b5f6', leaves: '#66bb6a', flowers: ['#f48fb1', '#fff176', '#ce93d8'] },
     layout: { hills: 0.4, islands: true, village: [40, 50], arena: [40, 10], spawn: [40, 68] },
     animals: ['bird', 'parrot', 'flamingo', 'eagle', 'butterfly', 'rabbit'],
     npcs: [
@@ -273,7 +296,7 @@ export const WORLDS: WorldDef[] = [
         reward: { coins: 150, diamonds: 8, gear: 'backpack_wings' },
       },
     ],
-    boss: { name: 'מלך הסערה', nameEn: 'Storm King', he: 'מלך הסערה החביב רוצה לשוחח. ענו נכון והסערה תיגמר!', color: '#5c6bc0', mastery: 0.25 },
+    boss: { name: 'מלך הסערה', nameEn: 'Storm King', he: 'מלך הסערה החביב רוצה לשוחח. ענו נכון והסערה תיגמר!', color: '#5c6bc0', mastery: 0.15 },
   },
 ];
 

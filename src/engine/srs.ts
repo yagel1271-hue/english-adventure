@@ -93,9 +93,40 @@ export function dueReviewItems(p: Profile, now = Date.now()): string[] {
 
 /** Unit progress 0..1. Word units: share of items that reached box 2. Story/dialogue units: share completed. */
 export function unitProgress(p: Profile, u: Unit): number {
-  if (u.stories?.length) return u.stories.filter((s) => (p.progress[s]?.read?.c ?? 0) > 0).length / u.stories.length;
-  if (u.dialogues?.length) return u.dialogues.filter((s) => (p.progress[s]?.read?.c ?? 0) > 0).length / u.dialogues.length;
+  const doneText = (s: string) => ((p.progress[s]?.use?.c ?? 0) + (p.progress[s]?.read?.c ?? 0)) > 0;
+  if (u.stories?.length) return u.stories.filter(doneText).length / u.stories.length;
+  if (u.dialogues?.length) return u.dialogues.filter(doneText).length / u.dialogues.length;
   if (u.instructions) return Math.min(1, (p.units[u.id]?.runs ?? 0) / 2);
   if (!u.items.length) return 0;
   return u.items.filter((id) => maxBox(p, id) >= 2).length / u.items.length;
+}
+
+// ---------- proven mastery ----------
+/** Skills of an item that reached the "known" box. Box 3+ is only reachable with a correct answer on a later day. */
+export function provenSkills(p: Profile, id: string): Skill[] {
+  const e = p.progress[id];
+  if (!e) return [];
+  return (Object.entries(e) as [Skill, SkillState][]).filter(([, s]) => s.box >= KNOWN_BOX).map(([k]) => k);
+}
+
+/**
+ * Proven mastery of an item: remembered on different days, in at least two different skills
+ * (for example: recognised by ear AND read without a picture). One skill is not enough.
+ */
+export function isMastered(p: Profile, id: string): boolean {
+  return provenSkills(p, id).length >= 2;
+}
+
+/** Share of a unit's items with proven mastery (0..1). Story, dialogue and instruction units use their own rule. */
+export function unitMastery(p: Profile, u: Unit): number {
+  if (u.stories?.length || u.dialogues?.length || u.instructions) {
+    const runs = p.units[u.id]?.runs ?? 0;
+    return unitProgress(p, u) >= 1 && runs >= 3 ? 1 : 0;
+  }
+  if (!u.items.length) return 0;
+  return u.items.filter((id) => isMastered(p, id)).length / u.items.length;
+}
+
+export function masteredCount(p: Profile): number {
+  return Object.keys(p.progress).filter((id) => ITEM[id] && isMastered(p, id)).length;
 }

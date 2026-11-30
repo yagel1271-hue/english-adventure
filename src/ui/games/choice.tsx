@@ -86,7 +86,7 @@ export function Choice({ task, onDone }: GameProps<ChoiceKind>) {
 
   return (
     <div className="game">
-      <Pixi he={pixi[kind]} />
+      <Pixi he={kind === 'listen' && item.kind === 'letter' ? 'הקשיבו ובחרו את האות הנכונה' : pixi[kind]} />
       <div className="prompt">
         {kind === 'listen' && <SpeakBtn text={audioText} big autoPlay />}
         {kind === 'picture' && <Icon icon={item.icon} size={150} />}
@@ -141,7 +141,7 @@ export function Rhyme({ task, onDone }: GameProps<'rhyme'>) {
       sfx.correct();
       setSolved(true);
       setTimeout(() => sayEn(`${sayOf(task.item)}, ${sayOf(task.partner)}`), 600);
-      setTimeout(() => onDone([{ id: task.item.id, skill: 'listen', correct: wrong.length === 0 }]), 2200);
+      setTimeout(() => onDone([{ id: task.item.id, skill: SKILL_OF.rhyme, correct: wrong.length === 0 }]), 2200);
     } else {
       sfx.wrong();
       setWrong((w) => [...w, o.id]);
@@ -187,7 +187,7 @@ export function Match({ task, onDone }: GameProps<'match' | 'caseMatch'>) {
       const nd = [...done, id];
       setDone(nd);
       setSel(null);
-      if (nd.length === items.length) setTimeout(() => onDone(items.map((i) => ({ id: i.id, skill: 'read', correct: !bad.includes(i.id) }))), 800);
+      if (nd.length === items.length) setTimeout(() => onDone(items.map((i) => ({ id: i.id, skill: SKILL_OF[task.kind], correct: !bad.includes(i.id) }))), 800);
     } else {
       sfx.wrong();
       setBad((b) => (b.includes(sel) ? b : [...b, sel]));
@@ -244,7 +244,7 @@ export function Memory({ task, onDone }: GameProps<'memory'>) {
           setFound(f);
           setOpen([]);
           setLock(false);
-          if (f.length === items.length) setTimeout(() => onDone(items.map((i) => ({ id: i.id, skill: 'read', correct: true }))), 700);
+          if (f.length === items.length) setTimeout(() => onDone(items.map((i) => ({ id: i.id, skill: SKILL_OF.memory, correct: true }))), 700);
         }, 500);
       } else {
         setTimeout(() => { setOpen([]); setLock(false); }, 1100);

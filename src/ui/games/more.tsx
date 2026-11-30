@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { tokenize } from '../../content';
 import { checkSpeech } from '../../engine/checker';
-import { shuffle } from '../../engine/generator';
+import { SKILL_OF, shuffle } from '../../engine/generator';
 import { listenOnce, recognitionSupported, sayEn } from '../../services/audio';
 import { sfx } from '../../services/sfx';
 import { Btn, En, Icon, Pixi, SpeakBtn } from '../common';
@@ -80,7 +80,7 @@ export function Build({ task, onDone }: GameProps<'build'>) {
       if (p.length === target.length) {
         sfx.correct();
         sayEn(task.item.en);
-        setTimeout(() => onDone([{ id: task.item.id, skill: 'write', correct: mistakes === 0 }]), 1300);
+        setTimeout(() => onDone([{ id: task.item.id, skill: SKILL_OF.build, correct: mistakes === 0 }]), 1300);
       }
     } else {
       sfx.wrong();
@@ -122,10 +122,13 @@ export function Speak({ task, onDone, speechOn }: GameProps<'speak'>) {
   const useMic = !!speechOn && recognitionSupported();
   const [state, setState] = useState<'idle' | 'listening' | 'match' | 'close' | 'miss'>('idle');
   const [tries, setTries] = useState(0);
+  const [heardText, setHeardText] = useState('');
+  const MAX = 3;
 
   async function mic() {
     setState('listening');
     const heard = await listenOnce();
+    setHeardText(heard[0] ?? '');
     const targets = [text, it.en];
     const order = { match: 2, close: 1, miss: 0 } as const;
     const v = heard.length ? targets.map((t) => checkSpeech(heard, t)).sort((x, y) => order[y] - order[x])[0] : 'miss';
@@ -136,8 +139,8 @@ export function Speak({ task, onDone, speechOn }: GameProps<'speak'>) {
       sfx.win();
       setTimeout(() => onDone([{ id: it.id, skill: 'speak', correct: true }], { attempt: true, spoke: true }), 1300);
     } else {
-      sayEn(text, true);
-      if (t >= 2) setTimeout(() => onDone([], { attempt: true }), 2600);
+      sayEn(text, true); // model again, slowly
+      if (t >= MAX) setTimeout(() => onDone([{ id: it.id, skill: 'speak', correct: false }], { attempt: true }), 2600);
     }
   }
   return (
@@ -150,16 +153,21 @@ export function Speak({ task, onDone, speechOn }: GameProps<'speak'>) {
       </div>
       {useMic ? (
         <div className="col center">
-          <button className={`mic ${state === 'listening' ? 'on' : ''}`} onClick={mic} disabled={state === 'listening' || state === 'match' || tries >= 2}>🎤</button>
+          <button className={`mic ${state === 'listening' ? 'on' : ''}`} onClick={mic} disabled={state === 'listening' || state === 'match' || tries >= MAX}>🎤</button>
           <div className="speak-feedback">
             {state === 'listening' && 'אני מקשיב...'}
-            {state === 'match' && '🎉 מצוין! אמרת את זה נהדר!'}
-            {(state === 'close' || state === 'miss') && (tries >= 2 ? '👏 כל הכבוד על הניסיון! ממשיכים' : 'כמעט! הקשב שוב ונסה עוד פעם')}
+            {state === 'match' && '🎉 שמעתי את המילה! כל הכבוד!'}
+            {(state === 'close' || state === 'miss') && (tries >= MAX ? '👏 כל הכבוד על הניסיון! ננסה את המילה הזאת שוב בפעם אחרת' : state === 'close' ? 'כמעט! הקשיבו שוב לדוגמה ונסו עוד פעם' : 'לא שמעתי את המילה. הקשיבו לדוגמה ונסו שוב')}
           </div>
-          {state !== 'match' && tries < 2 && <button className="link-btn" onClick={() => onDone([], { attempt: true })}>דלג</button>}
+          {heardText && state !== 'listening' && state !== 'match' && <small className="muted" dir="ltr">שמעתי: "{heardText}"</small>}
+          <small className="muted">המשחק בודק שהמילה זוהתה. הוא לא נותן ציון על ההגייה.</small>
+          {state !== 'match' && tries < MAX && <button className="link-btn" onClick={() => onDone([], { attempt: true })}>דלג</button>}
         </div>
       ) : (
-        <Btn big color="gold" onClick={() => { sfx.correct(); onDone([], { attempt: true }); }}>🗣️ אמרתי!</Btn>
+        <div className="col center">
+          <Btn big color="gold" onClick={() => { sfx.correct(); onDone([], { attempt: true }); }}>🗣️ אמרתי!</Btn>
+          <small className="muted">תרגול בלי מיקרופון: אף אחד לא בודק, פשוט אומרים בקול 😊</small>
+        </div>
       )}
     </div>
   );
@@ -179,7 +187,7 @@ export function Instruction({ task, onDone }: GameProps<'instruction'>) {
       setTaps(t);
       if (t.length === task.steps.length) {
         sfx.correct();
-        setTimeout(() => onDone([{ id: task.steps[0], skill: 'listen', correct: mistakes === 0 }]), 900);
+        setTimeout(() => onDone([{ id: task.steps[0], skill: SKILL_OF.instruction, correct: mistakes === 0 }]), 900);
       } else sfx.click();
     } else {
       sfx.wrong();
@@ -235,7 +243,7 @@ export function StoryGame({ task, onDone }: GameProps<'story'>) {
         setOk(null);
         setQtr(false);
         if (q + 1 < s.questions.length) setQ(q + 1);
-        else onDone(r.map((c) => ({ id: s.id, skill: 'read', correct: c })));
+        else onDone(r.map((c) => ({ id: s.id, skill: SKILL_OF.story, correct: c })));
       }, 900);
     } else {
       sfx.wrong();
@@ -312,7 +320,7 @@ export function DialogueGame({ task, onDone, heroName = '' }: GameProps<'dialogu
       setTurn(turn + 1);
       setBusy(false);
     } else {
-      setTimeout(() => onDone(r.map((c) => ({ id: d.id, skill: 'read', correct: c }))), 600);
+      setTimeout(() => onDone(r.map((c) => ({ id: d.id, skill: SKILL_OF.dialogue, correct: c }))), 600);
     }
   }
   return (

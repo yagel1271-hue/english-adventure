@@ -123,7 +123,7 @@ export const STORIES: Story[] = [
     lines: ['I go to school every day.', 'I have a bag and a pen.', 'My teacher is very nice.', 'I like to read and to write.'],
     he: 'אני הולך לבית הספר כל יום. יש לי תיק ועט. המורה שלי נחמדה מאוד. אני אוהב לקרוא ולכתוב.',
     questions: [
-      { q: 'What is in the bag?', he: 'מה יש לילד?', options: ['a bag and a pen', 'a sword', 'a cat'], answer: 0 },
+      { q: 'What does the child have?', he: 'מה יש לילד?', options: ['a bag and a pen', 'a sword', 'a cat'], answer: 0 },
       { q: 'What does the child like?', he: 'מה הילד אוהב?', options: ['to read and to write', 'to sleep', 'to cook'], answer: 0 },
     ],
   },

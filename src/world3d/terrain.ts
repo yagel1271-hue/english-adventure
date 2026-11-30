@@ -121,11 +121,20 @@ export function generate(w: WorldDef, seed = 1): Pick<Terrain, 'h' | 'top' | 'wa
       }
     }
 
-  // surfaces by height
+  // surfaces by height, and by the kingdom's theme
+  const n4 = valueNoise(seed * 13 + 5, 5);
   for (let i = 0; i < N * N; i++) {
-    if (water[i] || paths.has(i) || top[i] === 'cloud' || top[i] === 'sand') continue;
-    if (h[i] >= 13) top[i] = L.mountains ? 'snow' : 'stone';
+    if (water[i] || top[i] === 'cloud' || top[i] === 'sand') continue;
+    const x = i % N, z = Math.floor(i / N);
+    if (paths.has(i)) {
+      if (w.theme === 'castle' || w.theme === 'mine') top[i] = w.theme === 'castle' ? 'brick' : 'stone';
+      continue;
+    }
+    if (w.theme === 'peaks' && h[i] >= 8) top[i] = 'snow';
+    else if (h[i] >= 13) top[i] = L.mountains ? 'snow' : 'stone';
     else if (h[i] >= 10) top[i] = 'stone';
+    else if (w.theme === 'mine' && n4(x, z) > 0.58) top[i] = 'stone';
+    else if (w.theme === 'peaks' && n4(x, z) > 0.42) top[i] = 'snow';
   }
   if (L.castle) {
     const [cx, cz] = L.castle;

@@ -41,7 +41,7 @@ export interface Profile {
   placementDone: boolean;
   placementLevel: number;
   progress: Record<string, Partial<Record<Skill, SkillState>>>;
-  units: Record<string, { runs: number; stars: number; done: boolean }>;
+  units: Record<string, { runs: number; stars: number; done: boolean; mastered?: boolean }>;
   zones: Record<string, { unlocked: boolean; bossDone: boolean; bossBest: number }>;
   wallet: { coins: number; diamonds: number; xp: number };
   gear: string[]; // unit ids whose reward was received

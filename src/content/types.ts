@@ -1,7 +1,15 @@
 // Content types. Content lives in data files only; the engine and the game read it through these types.
 
 export type ItemKind = 'letter' | 'word' | 'sentence';
-export type Skill = 'listen' | 'read' | 'write' | 'speak';
+/**
+ * Seven separately measured skills (the mastery profile of every item):
+ * listen = recognise from sound, meaning = match word and meaning (with picture support),
+ * phonics = letter sounds and blending, read = recognise written text without picture support,
+ * speak = say it (measured only with speech recognition), write = produce the spelling,
+ * use = use it in a new context (instructions, sentences, stories, dialogues).
+ */
+export type Skill = 'listen' | 'meaning' | 'phonics' | 'read' | 'speak' | 'write' | 'use';
+export const SKILLS: Skill[] = ['listen', 'meaning', 'phonics', 'read', 'speak', 'write', 'use'];
 
 /** A learnable item: a letter, a word or a sentence. */
 export interface Item {
@@ -68,7 +76,11 @@ export type GameType =
   | 'sentenceChoice'
   | 'story'
   | 'dialogue'
-  | 'rhyme';
+  | 'rhyme'
+  | 'sound' // phonics: hear a letter sound, pick the letter
+  | 'blend' // phonics: tap letter sounds, blend them, pick the picture
+  | 'decode' // reading: see only the written word, pick the picture
+  | 'spell'; // writing: type the whole word from memory on a keyboard
 
 export interface Unit {
   id: string;

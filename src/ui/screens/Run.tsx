@@ -1,3 +1,5 @@
+import { exposeForTests } from '../../services/testhooks';
+import { Blend, Decode, SoundIntro, SoundPick, Spell } from '../games/phonics';
 import { useRef, useState } from 'react';
 import { ACHIEVEMENTS, applyResult, awardSpeaker, finishRun, type Gain, type RunOutcome, zeroGain } from '../../engine/progress';
 import { gameFor, planBoss, planReview, planUnitRun, type Result, type Task } from '../../engine/generator';
@@ -140,7 +142,7 @@ export function Run({ screen }: { screen: RunScreen }) {
 }
 
 export function TaskView({ task, ...p }: { task: Task; onDone: (r: Result[], e?: { attempt?: boolean; spoke?: boolean }) => void; speechOn: boolean; heroName: string }) {
-  (window as unknown as { __beaTask?: Task }).__beaTask = task; // used by automated tests
+  exposeForTests({ __beaTask: task });
   switch (task.kind) {
     case 'intro': return <Intro task={task} {...p} />;
     case 'listen': case 'picture': case 'firstLetter': case 'sentenceChoice': case 'riddle': return <Choice task={task} {...p} />;
@@ -153,6 +155,11 @@ export function TaskView({ task, ...p }: { task: Task; onDone: (r: Result[], e?:
     case 'story': return <StoryGame task={task} {...p} />;
     case 'dialogue': return <DialogueGame task={task} {...p} />;
     case 'rhyme': return <Rhyme task={task} {...p} />;
+    case 'soundIntro': return <SoundIntro task={task} {...p} />;
+    case 'sound': return <SoundPick task={task} {...p} />;
+    case 'blend': return <Blend task={task} {...p} />;
+    case 'decode': return <Decode task={task} {...p} />;
+    case 'spell': return <Spell task={task} {...p} />;
   }
 }
 
@@ -199,6 +206,9 @@ function Summary({ outcome, gain, score, isBoss, unitDoneTitle, onBack, onAgain 
               </div>
             </div>
           </div>
+        )}
+        {outcome.unitJustMastered && (
+          <div className="reward-box">👑 שליטה מוכחת ב"{outcome.unitJustMastered.title}"! זכרתם את המילים גם ביום אחר. +3 💎</div>
         )}
         {!u && !isBoss && onAgain && <p>עוד כמה סיבובים והמשימה תושלם! 💪</p>}
         {outcome.rankUp !== undefined && (

@@ -162,8 +162,10 @@ export function abilities(p: Profile) {
   const e = ensureWorld(p).equipped;
   const boots = e.boots ? GEAR_BY_ID[e.boots] : null;
   const pack = e.backpack ? GEAR_BY_ID[e.backpack] : null;
+  const shield = e.shield ? GEAR_BY_ID[e.shield] : null;
   return {
-    speed: 1 + (boots ? boots.tier * 0.06 : 0),
+    block: shield ? Math.min(0.5, shield.tier * 0.1) : 0, // chance that a shield blocks a Muddle's bump
+    speed: (1 + (boots ? boots.tier * 0.06 : 0)) * (powersOf(p).swift ? 1.15 : 1),
     pickup: pack ? (pack.tier >= 3 ? 3 : 2) : 1.2,
     jump: e.backpack === 'backpack_wings' ? 1.35 : 1,
   };
@@ -172,8 +174,8 @@ export function abilities(p: Profile) {
 export { WORLD_BY_ID };
 
 // ---------- what appears in the world ----------
-import { ALL_ITEMS, DIALOGUE, RIDDLES_BY_ANSWER, STORY, DIALOGUES, STORIES, type GameType } from '../content';
-import { gameFor, makeBuild, makeInstruction, makeTask, shuffle, type Rng, type Task } from './generator';
+import { ALL_ITEMS, DIALOGUE, RIDDLES_BY_ANSWER, STORY, DIALOGUES, STORIES, type GameType, type Skill } from '../content';
+import { gameFor, makeBuild, makeInstruction, makeTask, shuffle, skillBoxes, type Rng, type Task } from './generator';
 import { isSeen, learningLoad, minDue, MAX_LEARNING } from './srs';
 
 /**
@@ -195,15 +197,62 @@ export function pickItems(p: Profile, w: WorldDef, n: number, exclude: Set<strin
   return out.slice(0, n);
 }
 
-const WORLD_GAMES: GameType[] = ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'missing', 'build'];
+const WORLD_GAMES: GameType[] = ['listen', 'picture', 'firstLetter', 'sound', 'sentenceChoice', 'decode', 'riddle', 'rhyme', 'blend', 'missing', 'build', 'spell'];
 
-/** One encounter task for an item. Speaking is mixed in often, because talking is central. */
-export function encounterTask(p: Profile, itemId: string, rng: Rng = Math.random): Task {
+/** Is a "say words out loud" step waiting in one of the world's active quests? */
+export function speakNeeded(p: Profile, w: WorldDef): boolean {
+  return activeQuests(p, w).some((q) => currentStep(p, q)?.step.type === 'speak');
+}
+
+/**
+ * One encounter task for an item. Never left to luck when a quest needs something:
+ * if a quest step asks to speak, the encounter IS a speaking task. Otherwise the task trains the
+ * item's weakest skill (adaptive), with an occasional speaking task for words the child has met.
+ */
+export function encounterTask(p: Profile, itemId: string, rng: Rng = Math.random, opts: { speak?: boolean } = {}): Task {
   const item = ITEM[itemId];
   const level = Math.max(0, maxBox(p, itemId));
-  const speakChance = p.settings.speech ? 0.35 : 0.22;
+  if (opts.speak) return { kind: 'speak', item };
+  const speakChance = p.settings.speech ? 0.25 : 0.12;
   if (level >= 1 && rng() < speakChance) return { kind: 'speak', item };
-  return gameFor(item, level, WORLD_GAMES, rng) ?? makeTask('listen', item, 0, rng);
+  return gameFor(item, level, WORLD_GAMES, rng, skillBoxes(p, itemId)) ?? makeTask('listen', item, 0, rng);
+}
+
+// ---------- the Muddles (enemies) ----------
+/** Words carried by the Muddles: words the child is learning or should review first, then new ones. */
+export function enemyWords(p: Profile, w: WorldDef, n: number, exclude: Set<string>, rng: Rng = Math.random): string[] {
+  const pool = shuffle(worldPool(w).filter((id) => !exclude.has(id) && ITEM[id].kind !== 'sentence'), rng);
+  const met = pool.filter((id) => isSeen(p, id));
+  return [...met, ...pool.filter((id) => !isSeen(p, id))].slice(0, n);
+}
+
+// ---------- powers that grow from knowledge ----------
+export type PowerId = 'echo' | 'swift' | 'wings' | 'heart' | 'spark' | 'rune';
+export interface PowerDef { id: PowerId; icon: string; he: string; en: string; skill: Skill; need: number; what: string }
+/** Each power opens when enough words reach "learned" (box 2+) in ONE skill. Learning shows as new abilities. */
+export const POWERS: PowerDef[] = [
+  { id: 'echo', icon: '👂', he: 'אוזן ההד', en: 'Echo Ear', skill: 'listen', need: 10, what: 'החץ מראה גם את תיבת האוצר הקרובה' },
+  { id: 'spark', icon: '🔤', he: 'חרב הצלילים', en: 'Sound Sword', skill: 'phonics', need: 8, what: 'כל ניצחון על בלבול נותן כפול מטבעות' },
+  { id: 'swift', icon: '✍️', he: 'רגלי הרוח', en: 'Wind Feet', skill: 'write', need: 6, what: 'הליכה וריצה מהירות יותר' },
+  { id: 'rune', icon: '📖', he: 'עין הרונות', en: 'Rune Eye', skill: 'read', need: 10, what: 'תיבות אוצר שואלות רק 2 שאלות' },
+  { id: 'heart', icon: '💬', he: 'לב אמיץ', en: 'Brave Heart', skill: 'use', need: 6, what: 'שני לבבות נוספים' },
+  { id: 'wings', icon: '🦋', he: 'כנפי הפרפר', en: 'Butterfly Wings', skill: 'meaning', need: 25, what: 'קפיצה כפולה (לוחצים קפיצה פעמיים)' },
+];
+
+export function skillLearned(p: Profile, skill: Skill): number {
+  let n = 0;
+  for (const [id, e] of Object.entries(p.progress)) if (ITEM[id] && (e[skill]?.box ?? 0) >= 2) n++;
+  return n;
+}
+
+export function powersOf(p: Profile): Record<PowerId, boolean> {
+  const out = {} as Record<PowerId, boolean>;
+  for (const pw of POWERS) out[pw.id] = skillLearned(p, pw.skill) >= pw.need;
+  return out;
+}
+
+export function maxHeartsOf(p: Profile) {
+  return 5 + (powersOf(p).heart ? 2 : 0);
 }
 
 /** Tasks for a quest step played at a character (match, memory, story, ...). */
@@ -246,7 +295,8 @@ export function questGameTask(p: Profile, w: WorldDef, game: string, rng: Rng = 
 
 /** A locked chest asks three questions about words the child has met (or new ones). */
 export function chestTasks(p: Profile, w: WorldDef, rng: Rng = Math.random): Task[] {
-  return pickItems(p, w, 3, new Set(), rng).map((id) => gameFor(ITEM[id], Math.max(0, maxBox(p, id)), WORLD_GAMES, rng) ?? makeTask('listen', ITEM[id], 0, rng));
+  const n = powersOf(p).rune ? 2 : 3;
+  return pickItems(p, w, n, new Set(), rng).map((id) => gameFor(ITEM[id], Math.max(0, maxBox(p, id)), WORLD_GAMES, rng, skillBoxes(p, id)) ?? makeTask('listen', ITEM[id], 0, rng));
 }
 
 /** Boss: 8 questions over the world, plus a story or dialogue in the reading/talking worlds. */
@@ -256,6 +306,6 @@ export function bossTasks(p: Profile, w: WorldDef, rng: Rng = Math.random): Task
   if (worldDialogues(w).length) tasks.push(questGameTask(p, w, 'dialogue', rng));
   const pool = worldPool(w).filter((id) => isSeen(p, id));
   const list = shuffle(pool.length >= 8 ? pool : worldPool(w), rng).slice(0, 8 - tasks.length);
-  for (const id of list) tasks.push(gameFor(ITEM[id], Math.max(1, maxBox(p, id)), WORLD_GAMES, rng) ?? makeTask('listen', ITEM[id], 0, rng));
+  for (const id of list) tasks.push(gameFor(ITEM[id], Math.max(1, maxBox(p, id)), WORLD_GAMES, rng, skillBoxes(p, id)) ?? makeTask('listen', ITEM[id], 0, rng));
   return shuffle(tasks, rng);
 }

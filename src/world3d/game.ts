@@ -5,11 +5,13 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { WorldDef } from '../content/worlds';
 import { buildTerrain, N, WATER, tIdx, type Terrain } from './terrain';
-import { Animal, Humanoid, chest, collectible, crystal, fence, flowerGeometry, gateModel, grassTuftGeometry, house, iconBlock, marker, portalModel, rockGeometry, treeGeometry, type Look } from './models';
+import { Animal, Humanoid, banner, chest, collectible, crystal, crystalCluster, enemyModel, fence, floatingIsland, flowerGeometry, gateModel, grassTuftGeometry, house, iconBlock, marker, portalModel, rockGeometry, torch, treeGeometry, type Look } from './models';
 import { Vox, VOX_MAT, textSprite } from './voxel';
 import { sfx } from '../services/sfx';
 
-export type EntKind = 'npc' | 'animal' | 'crystal' | 'block' | 'flower' | 'chest' | 'collect' | 'boss' | 'portal' | 'review' | 'gate';
+export type EntKind = 'npc' | 'animal' | 'crystal' | 'block' | 'flower' | 'chest' | 'collect' | 'boss' | 'portal' | 'review' | 'gate' | 'enemy';
+
+export interface EnemyDef { id: string; itemId: string; icon: string }
 
 export interface EntInfo { id: string; kind: EntKind; itemId?: string; npcId?: string; tag?: string; model?: string }
 
@@ -19,12 +21,17 @@ export interface GameOptions {
   world: WorldDef;
   look: Look;
   equipped: Partial<Record<string, string>>;
-  ability: { speed: number; pickup: number; jump: number };
+  ability: { speed: number; pickup: number; jump: number; block?: number };
   learnables: Learnable[];
   openedChests: string[];
   gateOpen: boolean;
   bossDone: boolean;
   quality: 'high' | 'low';
+  enemies: EnemyDef[];
+  maxHearts: number;
+  powers: { doubleJump: boolean };
+  onHearts?: (hearts: number, max: number) => void;
+  onFaint?: () => void;
   onNear: (e: EntInfo | null) => void;
   onInteract: (e: EntInfo) => void;
   onQuality?: (q: 'high' | 'low') => void;
@@ -47,6 +54,9 @@ interface Ent extends EntInfo {
   opened?: boolean;
   removed?: boolean;
   baseY?: number;
+  body?: THREE.Group;
+  badge?: THREE.Group;
+  stun?: number;
 }
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
@@ -102,11 +112,23 @@ export class Game {
   private skyNight: THREE.Color;
 
   private container: HTMLElement;
+  // hero health: friendly, never punishing learning (fainting only sends you home with full hearts)
+  hearts = 5;
+  private invuln = 0;
+  private sinceHit = 99;
+  private regen = 0;
+  private jumps = 0;
+  // trees that may hide the hero from the camera
+  private trees: { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4; x: number; z: number; hidden: boolean }[] = [];
+  private camCheck = 0;
+  private enemyCol: string;
 
   constructor(container: HTMLElement, opts: GameOptions) {
     this.container = container;
     this.opts = opts;
     const w = opts.world;
+    this.hearts = opts.maxHearts;
+    this.enemyCol = w.enemy.color;
     this.renderer = new THREE.WebGLRenderer({ antialias: opts.quality === 'high', powerPreference: 'high-performance' });
     this.applyQuality(opts.quality);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -137,6 +159,7 @@ export class Game {
     this.scene.add(this.terrain.group);
     this.buildWater();
     this.decorate();
+    this.decorateTheme();
     this.stars = this.makeStars();
     this.fireflies = this.makeFireflies();
     this.particles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 300);
@@ -159,6 +182,7 @@ export class Game {
     this.spawnAnimalsAndLearnables(opts.learnables);
     this.spawnChests(opts.openedChests);
     this.buildArena(opts.gateOpen, opts.bossDone);
+    for (const e of opts.enemies) this.spawnEnemy(e);
 
     this.bindInput();
     this.setupComposer();
@@ -204,7 +228,8 @@ export class Game {
     for (let i = 0; i < n; i++) pos.set([Math.random() * 30 - 15, Math.random() * 6, Math.random() * 30 - 15], i * 3);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.pollen = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#fffbe0', size: 0.09, transparent: true, opacity: 0.8 }));
+    const snowy = this.opts.world.theme === 'peaks';
+    this.pollen = new THREE.Points(geo, new THREE.PointsMaterial({ color: snowy ? '#ffffff' : this.opts.world.theme === 'mine' ? '#b388ff' : '#fffbe0', size: snowy ? 0.16 : 0.09, transparent: true, opacity: 0.8 }));
     this.scene.add(this.pollen);
   }
 
@@ -325,6 +350,7 @@ export class Game {
         const sc = 0.85 + ((x * 7 + z * 13) % 10) / 25;
         m4.compose(new THREE.Vector3(x, T.heightAt(x, z), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((x + z) % 4) * (Math.PI / 2)), new THREE.Vector3(sc, sc, sc));
         im.setMatrixAt(i, m4);
+        this.trees.push({ mesh: im, i, m: m4.clone(), x, z, hidden: false });
         const v = 0.85 + ((x * 13 + z * 7) % 10) / 33;
         im.setColorAt(i, new THREE.Color(v, v * (1 + ((x + z) % 3) * 0.03), v));
       });
@@ -369,7 +395,15 @@ export class Game {
     // village houses
     if (L.village) {
       const [vx, vz] = L.village;
-      const spots: [number, number, string, string][] = [[-6, -5, '#e8d2a8', '#b03a2e'], [5, -6, '#d7ccc8', '#5d4037'], [-6, 5, '#fff3e0', '#1565c0'], [6, 5, '#e8d2a8', '#2e7d32']];
+      const HOUSES: Record<string, [string, string][]> = {
+        meadow: [['#e8d2a8', '#b03a2e'], ['#d7ccc8', '#5d4037'], ['#fff3e0', '#1565c0'], ['#e8d2a8', '#2e7d32']],
+        mine: [['#8d8d99', '#4a3b5c'], ['#9e9aa6', '#37474f'], ['#7e7a88', '#5d4037'], ['#a39fae', '#4a148c']],
+        peaks: [['#a1887f', '#fafafa'], ['#8d6e63', '#eceff1'], ['#bcaaa4', '#ffffff'], ['#795548', '#f5f5f5']],
+        castle: [['#d6cfc0', '#6a1b9a'], ['#cfc6b4', '#283593'], ['#e0d8c8', '#8e24aa'], ['#d6cfc0', '#b71c1c']],
+        sky: [['#ffffff', '#4fc3f7'], ['#fafafa', '#f48fb1'], ['#ffffff', '#81d4fa'], ['#f5f5f5', '#ffd54f']],
+      };
+      const pal = HOUSES[w.theme] ?? HOUSES.meadow;
+      const spots: [number, number, string, string][] = [[-6, -5, ...pal[0]], [5, -6, ...pal[1]], [-6, 5, ...pal[2]], [6, 5, ...pal[3]]];
       for (const [dx, dz, wall, roof] of spots) {
         const h = house(wall, roof);
         h.position.set(vx + dx, T.heightAt(vx + dx, vz + dz), vz + dz);
@@ -442,6 +476,61 @@ export class Game {
       this.boxes.push({ x0: cx - 9.5, x1: cx + 10.5, z0: cz - 7.5, z1: cz - 6.5 }, { x0: cx - 9.5, x1: cx - 8.5, z0: cz - 7, z1: cz + 8 }, { x0: cx + 9.5, x1: cx + 10.5, z0: cz - 7, z1: cz + 8 });
       this.boxes.push({ x0: cx - 9.5, x1: cx - 2, z0: cz + 7, z1: cz + 8 }, { x0: cx + 3, x1: cx + 10.5, z0: cz + 7, z1: cz + 8 }, { x0: cx - 2.5, x1: cx + 3.5, z0: cz - 6, z1: cz - 1.5 });
     }
+  }
+
+  /** Decorations that make every kingdom look different. */
+  private decorateTheme() {
+    const w = this.opts.world;
+    const T = this.terrain;
+    let s = w.stage * 313;
+    const rng = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const paths = (T as Terrain & { paths: Set<number> }).paths;
+    const spots = (n: number, ok: (x: number, z: number) => boolean) => {
+      const out: [number, number][] = [];
+      for (let k = 0; k < n * 20 && out.length < n; k++) {
+        const x = 4 + Math.floor(rng() * (N - 8)) + 0.5, z = 4 + Math.floor(rng() * (N - 8)) + 0.5;
+        if (T.isWater(x, z) || this.nearPlace(x, z) || this.circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.8) || !ok(x, z)) continue;
+        out.push([x, z]);
+      }
+      return out;
+    };
+    const nearPath = (x: number, z: number) => [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([dx, dz]) => paths.has(tIdx(Math.floor(x) + dx, Math.floor(z) + dz))) && !paths.has(tIdx(Math.floor(x), Math.floor(z)));
+    const put = (o: THREE.Object3D, x: number, z: number, solid = 0.4) => {
+      o.position.set(x, T.heightAt(x, z), z);
+      o.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2);
+      this.scene.add(o);
+      if (solid) this.circles.push({ x, z, r: solid });
+    };
+    if (w.theme === 'mine') {
+      const cols = ['#5fe0d9', '#b388ff', '#f48fb1', '#80d8ff'];
+      for (const [x, z] of spots(34, () => true)) { const c = crystalCluster(cols[Math.floor(rng() * cols.length)]); c.scale.setScalar(0.9 + rng() * 0.9); put(c, x, z, 0.4); }
+      for (const [x, z] of spots(16, nearPath)) put(torch(), x, z, 0.2);
+    }
+    if (w.theme === 'castle') {
+      const cols = ['#7e57c2', '#c62828', '#1565c0'];
+      for (const [x, z] of spots(22, nearPath)) put(k2(banner(cols[Math.floor(rng() * cols.length)])), x, z, 0.2);
+      for (const [x, z] of spots(14, nearPath)) put(torch(), x, z, 0.2);
+    }
+    if (w.theme === 'peaks') {
+      for (const [x, z] of spots(18, (x, z) => T.heightAt(x, z) >= 7)) { const c = crystalCluster('#e1f5fe'); c.scale.set(1.4, 0.8 + rng(), 1.4); put(c, x, z, 0.4); }
+    }
+    if (w.theme === 'sky') {
+      for (let k = 0; k < 9; k++) {
+        const isl = floatingIsland(w.palette.grass);
+        const a = (k / 9) * Math.PI * 2, r = 46 + rng() * 14;
+        isl.position.set(N / 2 + Math.cos(a) * r, 14 + rng() * 12, N / 2 + Math.sin(a) * r);
+        isl.scale.setScalar(1 + rng() * 1.2);
+        this.scene.add(isl);
+      }
+      // a rainbow over the islands
+      const colors = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
+      colors.forEach((c, i) => {
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(30 - i * 1.1, 0.55, 6, 48, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.55, fog: false }));
+        arc.position.set(N / 2, 0, -8);
+        this.scene.add(arc);
+      });
+    }
+    function k2(o: THREE.Object3D) { return o; }
   }
 
   private makeStars(): THREE.Points {
@@ -800,7 +889,10 @@ export class Game {
     if (this.paused || this.swingCd > 0) return;
     this.swingCd = 0.45;
     // turn toward a nearby object first, so a child does not have to aim
-    const target = this.near && ['crystal', 'block', 'chest', 'boss', 'animal', 'flower'].includes(this.near.kind) ? this.near : null;
+    let target = this.near && ['crystal', 'block', 'chest', 'boss', 'animal', 'flower', 'enemy'].includes(this.near.kind) ? this.near : null;
+    // enemies are hit from a bit further away, so a child does not have to aim
+    const foe = this.ents.filter((e) => e.kind === 'enemy' && !e.removed && Math.hypot(e.x - this.pos.x, e.z - this.pos.z) < 2.6).sort((a, b) => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) - Math.hypot(b.x - this.pos.x, b.z - this.pos.z))[0];
+    if (foe) target = foe;
     if (target) this.facing = Math.atan2(target.x - this.pos.x, target.z - this.pos.z);
     this.player.root.rotation.y = this.facing;
     this.player.play('slash', 0.4);
@@ -824,13 +916,116 @@ export class Game {
       this.tufts.mesh.instanceMatrix.needsUpdate = true;
     }
     // a nearby object in front: treat the hit as "interact"
-    if (target) setTimeout(() => { if (this.near === target) this.interact(); }, 260);
+    if (target?.kind === 'enemy') {
+      const t = target;
+      setTimeout(() => {
+        if (this.paused || t.removed) return;
+        t.stun = 99; // frozen while the duel window is open
+        this.burst(t.x, this.terrain.heightAt(t.x, t.z) + 1, t.z, '#ffffff', 16);
+        this.opts.onInteract({ id: t.id, kind: 'enemy', itemId: t.itemId });
+      }, 220);
+    } else if (target) setTimeout(() => { if (this.near === target) this.interact(); }, 260);
   }
 
   jump() {
-    if (this.paused || !this.grounded) return;
-    this.vel.y = 8.3 * this.opts.ability.jump;
+    if (this.paused) return;
+    if (this.grounded) this.jumps = 0;
+    else if (!(this.opts.powers.doubleJump && this.jumps < 2)) return;
+    this.vel.y = 8.3 * this.opts.ability.jump * (this.jumps === 1 ? 0.85 : 1);
+    if (this.jumps === 1) this.burst(this.pos.x, this.pos.y + 0.2, this.pos.z, '#e1f5fe', 14);
+    this.jumps++;
     this.grounded = false;
+  }
+
+  setPowers(powers: GameOptions['powers'], maxHearts: number) {
+    this.opts.powers = powers;
+    if (maxHearts !== this.opts.maxHearts) { this.opts.maxHearts = maxHearts; this.hearts = Math.min(maxHearts, this.hearts + 1); this.opts.onHearts?.(this.hearts, maxHearts); }
+  }
+
+  // ------------------------------------------------------------ enemies (word duels)
+  spawnEnemy(def: EnemyDef) {
+    const [sx, sz] = this.opts.world.layout.spawn;
+    const spot = this.landSpot(this.rng, (x, z) => this.nearPlace(x, z) || Math.hypot(x - sx, z - sz) < 16 || Math.hypot(x - this.pos.x, z - this.pos.z) < 14);
+    if (!spot) return;
+    const [x, z] = spot;
+    const m = enemyModel(this.enemyCol);
+    m.root.position.set(x, this.terrain.heightAt(x, z), z);
+    this.addEnt({ id: def.id, kind: 'enemy', itemId: def.itemId, obj: m.root, x, z, r: 0.5, solid: false, body: m.body, badge: m.badge, home: { x, z }, target: null, wait: 1, stun: 0 });
+  }
+
+  /** The word duel was won: the Muddle pops into sparkles and coins. */
+  defeatEnemy(id: string) {
+    const e = this.ents.find((x) => x.id === id);
+    if (!e) return;
+    const y = this.terrain.heightAt(e.x, e.z);
+    this.burst(e.x, y + 0.8, e.z, this.enemyCol, 40);
+    this.burst(e.x, y + 1.2, e.z, '#ffd54f', 30);
+    this.player.play('slash', 0.4);
+    this.removeEnt(id, false);
+  }
+
+  /** The duel window was closed or lost: the Muddle hops back and calms down for a while. */
+  enemyRetreat(id: string) {
+    const e = this.ents.find((x) => x.id === id);
+    if (!e) return;
+    e.stun = 4;
+    const a = Math.atan2(e.x - this.pos.x, e.z - this.pos.z);
+    e.target = { x: e.x + Math.sin(a) * 5, z: e.z + Math.cos(a) * 5 };
+  }
+
+  private hurt(from: Ent) {
+    if (this.invuln > 0 || this.paused) return;
+    // a shield can block the hit
+    const a = Math.atan2(this.pos.x - from.x, this.pos.z - from.z);
+    this.vel.x = Math.sin(a) * 9;
+    this.vel.z = Math.cos(a) * 9;
+    this.vel.y = 4;
+    this.grounded = false;
+    this.invuln = 1.6;
+    this.sinceHit = 0;
+    from.stun = 1.5;
+    if (Math.random() < (this.opts.ability.block ?? 0)) { this.burst(this.pos.x, this.pos.y + 1.2, this.pos.z, '#90caf9', 16); sfx.click(); return; }
+    this.hearts = Math.max(0, this.hearts - 1);
+    sfx.wrong();
+    this.player.play('sad', 0.5);
+    this.burst(this.pos.x, this.pos.y + 1.2, this.pos.z, '#ff5252', 14);
+    this.opts.onHearts?.(this.hearts, this.opts.maxHearts);
+    if (this.hearts <= 0) {
+      const [sx, sz] = this.opts.world.layout.spawn;
+      this.pos.set(sx + 0.5, this.terrain.heightAt(sx, sz), sz + 0.5);
+      this.vel.set(0, 0, 0);
+      this.hearts = this.opts.maxHearts;
+      this.invuln = 3;
+      this.opts.onHearts?.(this.hearts, this.opts.maxHearts);
+      this.opts.onFaint?.();
+    }
+  }
+
+  private updateEnemy(e: Ent, dt: number, d: number, t: number) {
+    const H = this.terrain;
+    e.stun = Math.max(0, (e.stun ?? 0) - dt);
+    let moving = false;
+    if (!this.paused && e.stun === 0) {
+      let tx: number | null = null, tz = 0, sp = 1.4;
+      if (d < 8 && d > 0.85 && Math.hypot(e.x - e.home!.x, e.z - e.home!.z) < 16) { tx = this.pos.x; tz = this.pos.z; sp = 2.3; }
+      else if (e.target) { tx = e.target.x; tz = e.target.z; }
+      else if ((e.wait! -= dt) <= 0) { const a = Math.random() * 6.28, r = Math.random() * 5; e.target = { x: e.home!.x + Math.cos(a) * r, z: e.home!.z + Math.sin(a) * r }; e.wait = 2 + Math.random() * 3; }
+      if (tx !== null) {
+        const dx = tx - e.x, dz = tz - e.z, dd = Math.hypot(dx, dz);
+        if (dd < 0.3) e.target = null;
+        else {
+          const nx = e.x + (dx / dd) * sp * dt, nz = e.z + (dz / dd) * sp * dt;
+          if (Math.abs(H.heightAt(nx, nz) - H.heightAt(e.x, e.z)) <= 1 && !H.isWater(nx, nz)) { e.x = nx; e.z = nz; moving = true; }
+          else e.target = null;
+          e.obj.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+      if (d < 0.95) this.hurt(e);
+    }
+    const hop = moving ? Math.abs(Math.sin(t * 9 + e.x)) * 0.35 : Math.abs(Math.sin(t * 2.5 + e.x)) * 0.08;
+    e.obj.position.set(e.x, H.heightAt(e.x, e.z) + hop, e.z);
+    if (e.body) e.body.scale.set(1 + (0.35 - hop) * 0.25, 1 - (0.35 - hop) * 0.25 + 0.06, 1 + (0.35 - hop) * 0.25);
+    if (e.badge) { e.badge.lookAt(this.camera.position); e.badge.position.y = 1.65 + Math.sin(t * 3 + e.z) * 0.06; }
   }
 
   interact() {
@@ -924,14 +1119,44 @@ export class Game {
     this.player.update(dt, mag * (run ? 1 : 0.5), this.grounded);
   }
 
+  /**
+   * Smart camera: it never goes inside a hill (it moves closer instead), it hides trees that stand
+   * between the camera and the hero, and it looks a little higher when something is near, so the
+   * hero does not cover what the child is talking to.
+   */
   private updateCamera(dt: number) {
     const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.6, this.pos.z);
-    const cp = Math.cos(this.pitch);
-    const want = new THREE.Vector3(target.x + Math.sin(this.yaw) * this.dist * cp, target.y + Math.sin(this.pitch) * this.dist, target.z + Math.cos(this.yaw) * this.dist * cp);
+    const pitch = Math.min(1.2, this.pitch + (this.near ? (this.near.kind === 'enemy' ? 0.32 : ['animal', 'npc', 'flower', 'crystal', 'block'].includes(this.near.kind) ? 0.18 : 0) : 0));
+    const cp = Math.cos(pitch);
+    const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(pitch), Math.cos(this.yaw) * cp);
+    let dist = this.dist;
+    for (let k = 1; k <= 14; k++) {
+      const f = (k / 14) * this.dist;
+      const px = target.x + dir.x * f, py = target.y + dir.y * f, pz = target.z + dir.z * f;
+      if (this.terrain.heightAt(px, pz) + 0.35 > py) { dist = Math.max(2.2, f - 0.6); break; }
+    }
+    const want = target.clone().addScaledVector(dir, dist);
     const gh = this.terrain.heightAt(want.x, want.z) + 0.8;
     if (want.y < gh) want.y = gh;
     this.camera.position.lerp(want, Math.min(1, dt * 8));
     this.camera.lookAt(target);
+    // trees between the camera and the hero become invisible for a moment
+    this.camCheck -= dt;
+    if (this.camCheck <= 0 && this.trees.length) {
+      this.camCheck = 0.12;
+      const cx = this.camera.position.x, cz = this.camera.position.z;
+      const sx = this.pos.x - cx, sz = this.pos.z - cz, len2 = sx * sx + sz * sz || 1;
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      const dirty = new Set<THREE.InstancedMesh>();
+      for (const tr of this.trees) {
+        const u = ((tr.x - cx) * sx + (tr.z - cz) * sz) / len2;
+        const near = u > -0.15 && u < 1.05 && Math.hypot(cx + sx * Math.max(0, Math.min(1, u)) - tr.x, cz + sz * Math.max(0, Math.min(1, u)) - tr.z) < 2.3;
+        const close = Math.hypot(tr.x - cx, tr.z - cz) < 2.6;
+        const hide = near || close;
+        if (hide !== tr.hidden) { tr.hidden = hide; tr.mesh.setMatrixAt(tr.i, hide ? zero : tr.m); dirty.add(tr.mesh); }
+      }
+      for (const m of dirty) m.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private updateEnts(dt: number, t: number) {
@@ -962,7 +1187,17 @@ export class Game {
       }
       if (e.kind === 'boss' && e.rig) { e.rig.update(dt, 0, true); e.obj.position.y = this.terrain.heightAt(e.x, e.z) + Math.sin(t * 1.5) * 0.1; }
       if (e.animal) this.wander(e, dt, d);
+      if (e.kind === 'enemy') this.updateEnemy(e, dt, d, t);
     }
+    // hearts come back slowly when nothing hits you
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.sinceHit += dt;
+    if (this.hearts < this.opts.maxHearts && this.sinceHit > 6) {
+      this.regen += dt;
+      if (this.regen > 5) { this.regen = 0; this.hearts++; this.opts.onHearts?.(this.hearts, this.opts.maxHearts); }
+    }
+    // blink while protected after a hit
+    this.player.root.visible = this.invuln <= 0 || Math.floor(this.invuln * 10) % 2 === 0;
     if (best !== this.near) {
       this.near = best;
       this.opts.onNear(best ? { id: best.id, kind: best.kind, itemId: best.itemId, npcId: best.npcId, tag: best.tag, model: best.model } : null);
@@ -1041,6 +1276,12 @@ export class Game {
     this.moonDisc.visible = dir.y < 0.1;
     this.pollen.position.set(this.pos.x, this.pos.y, this.pos.z);
     this.pollen.rotation.y += dt * 0.05;
+    if (this.opts.world.theme === 'peaks') {
+      // gentle snowfall
+      const pa = this.pollen.geometry.getAttribute('position');
+      for (let i = 0; i < pa.count; i++) { let y = pa.getY(i) - dt * 1.2; if (y < -1) y = 7; pa.setY(i, y); }
+      pa.needsUpdate = true;
+    }
     (this.pollen.material as THREE.PointsMaterial).opacity = 0.3 + 0.5 * k;
     this.sun.intensity = 0.4 + 1.9 * k;
     this.sun.color.set(k < 0.5 ? '#9fb4ff' : '#fff4d6');

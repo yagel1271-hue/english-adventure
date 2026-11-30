@@ -37,10 +37,16 @@ function migrate(d: Partial<AppData>): AppData {
   const base = emptyData();
   return {
     version: 1,
-    profiles: Array.isArray(d.profiles) ? d.profiles : [],
+    profiles: Array.isArray(d.profiles) ? d.profiles.map(migrateProfile) : [],
     parent: d.parent ?? {},
     device: { ...base.device, ...(d.device ?? {}) },
   };
+}
+
+/** Keep old profiles working with new content: the Sound Cave sits between the forest and the village. */
+function migrateProfile(p: Profile): Profile {
+  if (p.zones?.forest?.bossDone && !p.zones.sounds) p.zones.sounds = { unlocked: true, bossDone: false, bossBest: 0 };
+  return p;
 }
 
 let timer: number | undefined;

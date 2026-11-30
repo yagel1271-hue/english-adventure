@@ -156,7 +156,7 @@ export function ZoneScreen({ zoneId }: { zoneId: string }) {
                 <small>🎯 {u.goal}</small>
                 <Bar value={prog} />
                 <div className="row small-row">
-                  {us?.done ? <span>✅ הושלם</span> : <span>{Math.round(prog * 100)}%</span>}
+                  {us?.mastered ? <span className="crown" title="שליטה מוכחת: זכרתם בימים שונים, בשני כישורים">👑 שליטה</span> : us?.done ? <span title="כדי לקבל כתר: חוזרים על המילים ביום אחר">✅ נלמד</span> : <span>{Math.round(prog * 100)}%</span>}
                   {us && <Stars n={us.stars} />}
                   {us?.done && <span>🎁 <Icon icon={u.reward.icon} size={22} /></span>}
                 </div>

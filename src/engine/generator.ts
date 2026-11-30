@@ -23,16 +23,28 @@ export type Task =
   | { kind: 'rhyme'; item: Item; partner: Item; options: Item[] }
   | { kind: 'instruction'; scene: SceneObj[]; text: string; he: string; steps: string[] }
   | { kind: 'story'; story: Story }
-  | { kind: 'dialogue'; dialogue: Dialogue };
+  | { kind: 'dialogue'; dialogue: Dialogue }
+  | { kind: 'soundIntro'; item: Item } // a new letter SOUND (phonics), no answer
+  | { kind: 'sound'; item: Item; options: Item[] } // hear a sound, pick the letter
+  | { kind: 'blend'; item: Item; options: Item[] } // blend c-a-t, pick the picture
+  | { kind: 'decode'; item: Item; options: Item[] } // read the word (no picture, no sound), pick the picture
+  | { kind: 'spell'; item: Item }; // type the word from memory
 
 /** One answer the runner records: which item, which skill, right or wrong. */
 export interface Result { id: string; skill: Skill; correct: boolean }
 
 export const SKILL_OF: Record<Task['kind'], Skill> = {
-  intro: 'listen', listen: 'listen', picture: 'read', firstLetter: 'listen', caseMatch: 'read', match: 'read',
-  memory: 'read', missing: 'write', build: 'write', sentenceChoice: 'read', speak: 'speak', riddle: 'read',
-  instruction: 'listen', story: 'read', dialogue: 'read', rhyme: 'listen',
+  intro: 'meaning', soundIntro: 'phonics', listen: 'listen', picture: 'meaning', firstLetter: 'phonics', caseMatch: 'read',
+  match: 'meaning', memory: 'meaning', missing: 'write', build: 'use', sentenceChoice: 'listen', speak: 'speak',
+  riddle: 'use', instruction: 'use', story: 'use', dialogue: 'use', rhyme: 'phonics',
+  sound: 'phonics', blend: 'phonics', decode: 'read', spell: 'write',
 };
+
+/** Consonant-vowel-consonant words that can be read by blending letter sounds (cat, sun, pig). */
+export function isCVC(item: Item) {
+  return item.kind === 'word' && /^[bcdfghjklmnprstvwz][aeiou][bcdfgklmnpstxz]$/.test(item.en);
+}
+const spellable = (item: Item) => item.kind === 'word' && /^[a-z]{2,6}$/.test(item.en);
 
 // ---------- helpers ----------
 export function shuffle<T>(arr: T[], rng: Rng = Math.random): T[] {
@@ -86,14 +98,18 @@ export function makeBuild(item: Item, rng: Rng): Task {
   return { kind: 'build', item, tokens: sh };
 }
 
-/** Pick a game for one item, according to how well the child knows it. */
-export function gameFor(item: Item, level: number, allowed: GameType[], rng: Rng): Task | null {
+/**
+ * Pick a game for one item. The level (0..5, the item's best box) decides which games fit;
+ * among them the game that trains the item's WEAKEST skill is preferred (adaptive learning),
+ * so a word the child recognises in pictures but cannot read yet gets a reading task, and so on.
+ */
+export function gameFor(item: Item, level: number, allowed: GameType[], rng: Rng, skillBox?: Partial<Record<Skill, number>>): Task | null {
   const can = (g: GameType) => allowed.includes(g);
   const byLevel: GameType[][] = [
-    ['listen', 'picture', 'firstLetter', 'sentenceChoice'],
-    ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme'],
-    ['picture', 'riddle', 'rhyme', 'sentenceChoice', 'missing', 'build', 'listen'],
-    ['missing', 'build', 'riddle', 'picture', 'sentenceChoice'],
+    ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'sound', 'blend'],
+    ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'sound', 'blend', 'decode', 'caseMatch'],
+    ['picture', 'riddle', 'rhyme', 'sentenceChoice', 'missing', 'build', 'listen', 'decode', 'blend', 'sound', 'spell'],
+    ['missing', 'build', 'riddle', 'decode', 'sentenceChoice', 'spell', 'sound'],
   ];
   const wanted = byLevel[Math.min(3, Math.max(0, level))];
   const fits = (g: GameType) =>
@@ -101,14 +117,34 @@ export function gameFor(item: Item, level: number, allowed: GameType[], rng: Rng
     (g !== 'riddle' || !!RIDDLES_BY_ANSWER[item.id]) &&
     (g !== 'rhyme' || !!RHYME[item.id]) &&
     (g !== 'firstLetter' || item.kind === 'letter') &&
+    (g !== 'sound' || item.kind === 'letter') &&
+    (g !== 'caseMatch' || false) && // caseMatch is a group game, never a single-item task
+    (g !== 'blend' || isCVC(item)) &&
+    (g !== 'decode' || item.kind !== 'letter') &&
+    (g !== 'spell' || spellable(item)) &&
     (g !== 'sentenceChoice' || item.kind === 'sentence') &&
     (g !== 'build' || item.kind === 'sentence') &&
     (g !== 'missing' || item.kind === 'word') &&
     (g !== 'picture' || item.kind !== 'sentence');
   let choices = wanted.filter(fits);
-  if (!choices.length) choices = (['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'missing', 'build'] as GameType[]).filter(fits);
+  if (!choices.length) choices = (['listen', 'picture', 'firstLetter', 'sound', 'sentenceChoice', 'decode', 'riddle', 'rhyme', 'blend', 'missing', 'build', 'spell'] as GameType[]).filter(fits);
   if (!choices.length) return null;
-  return makeTask(pick(choices, rng), item, level, rng);
+  let g: GameType;
+  if (skillBox) {
+    // weakest skill first, with some randomness so play stays varied
+    const scored = choices.map((c) => ({ c, s: (skillBox[SKILL_OF[c as Task['kind']]] ?? -1) + rng() * 1.6 }));
+    scored.sort((a, b) => a.s - b.s);
+    g = scored[0].c;
+  } else g = pick(choices, rng);
+  return makeTask(g, item, level, rng);
+}
+
+/** The box of every skill of an item (missing skill = -1, never practised). */
+export function skillBoxes(p: Profile, id: string): Partial<Record<Skill, number>> {
+  const e = p.progress[id] ?? {};
+  const out: Partial<Record<Skill, number>> = {};
+  for (const [k, v] of Object.entries(e)) out[k as Skill] = v!.box;
+  return out;
 }
 
 export function makeTask(g: GameType, item: Item, level: number, rng: Rng): Task {
@@ -127,8 +163,19 @@ export function makeTask(g: GameType, item: Item, level: number, rng: Rng): Task
     case 'missing': return makeMissing(item, level, rng);
     case 'build': return makeBuild(item, rng);
     case 'speak': return { kind: 'speak', item };
+    case 'sound': return { kind: 'sound', item, options: soundOptions(item, rng) };
+    case 'blend': return { kind: 'blend', item, options: options(item, 3, rng) };
+    case 'decode': return { kind: 'decode', item, options: options(item, level <= 1 ? 3 : 4, rng) };
+    case 'spell': return { kind: 'spell', item };
     default: return { kind: 'listen', item, options: options(item, 3, rng) };
   }
+}
+
+/** Letters whose sounds are easy to tell apart from the target sound. */
+function soundOptions(item: Item, rng: Rng): Item[] {
+  const same: Record<string, string> = { c: 'k', k: 'c' };
+  const others = shuffle(ALL_ITEMS.filter((x) => x.kind === 'letter' && x.id !== item.id && x.en !== same[item.en]), rng).slice(0, 2);
+  return shuffle([item, ...others], rng);
 }
 
 // ---------- instructions (castle) ----------
@@ -172,12 +219,12 @@ function levelOf(p: Profile, id: string) {
  */
 export function planUnitRun(p: Profile, unit: Unit, rng: Rng = Math.random): RunPlan {
   if (unit.stories?.length) {
-    const todo = unit.stories.filter((s) => !(p.progress[s]?.read?.c));
+    const todo = unit.stories.filter((s) => !(p.progress[s]?.use?.c || p.progress[s]?.read?.c));
     const ids = [...shuffle(todo, rng), ...shuffle(unit.stories.filter((s) => !todo.includes(s)), rng)].slice(0, 2);
     return { tasks: ids.map((id) => ({ kind: 'story', story: STORY[id] })) };
   }
   if (unit.dialogues?.length) {
-    const todo = unit.dialogues.filter((s) => !(p.progress[s]?.read?.c));
+    const todo = unit.dialogues.filter((s) => !(p.progress[s]?.use?.c || p.progress[s]?.read?.c));
     const ids = [...shuffle(todo, rng), ...shuffle(unit.dialogues.filter((s) => !todo.includes(s)), rng)].slice(0, 2);
     return { tasks: ids.map((id) => ({ kind: 'dialogue', dialogue: DIALOGUE[id] })) };
   }
@@ -207,15 +254,16 @@ export function planUnitRun(p: Profile, unit: Unit, rng: Rng = Math.random): Run
   const tasks: Task[] = [];
   const pending: Task[] = [];
   // intros interleaved with a first easy task for each new item
+  const phonicsUnit = games.includes('sound') && !games.includes('listen');
   newItems.forEach((it, i) => {
-    tasks.push({ kind: 'intro', item: it });
+    tasks.push(phonicsUnit && it.kind === 'letter' ? { kind: 'soundIntro', item: it } : { kind: 'intro', item: it });
     const first = gameFor(it, 0, games, rng);
     if (first) pending.push(first);
     if (i % 2 === 1) tasks.push(...pending.splice(0));
   });
   tasks.push(...pending.splice(0));
 
-  const reviewTasks = reviewItems.map((it) => gameFor(it, levelOf(p, it.id), games, rng)).filter(Boolean) as Task[];
+  const reviewTasks = reviewItems.map((it) => gameFor(it, levelOf(p, it.id), games, rng, skillBoxes(p, it.id))).filter(Boolean) as Task[];
   tasks.push(...shuffle(reviewTasks, rng));
 
   // one group game with 4-6 items the child has met
@@ -254,7 +302,7 @@ export function planBoss(p: Profile, zone: Zone, rng: Rng = Math.random): RunPla
   const want = Math.max(4, 10 - tasks.length);
   for (const { item, games } of shuffle(pool, rng).slice(0, want)) {
     const g = games.filter((x) => !['speak', 'match', 'memory', 'caseMatch'].includes(x));
-    const t = gameFor(item, Math.max(1, levelOf(p, item.id)), g.length ? g : games, rng);
+    const t = gameFor(item, Math.max(1, levelOf(p, item.id)), g.length ? g : games, rng, skillBoxes(p, item.id));
     if (t) tasks.push(t);
   }
   return { tasks: shuffle(tasks, rng) };
@@ -265,8 +313,8 @@ export function planReview(p: Profile, rng: Rng = Math.random, now = Date.now())
   const due = dueReviewItems(p, now);
   const hard = Object.keys(p.progress).filter((id) => ITEM[id] && isHard(p, id) && !due.includes(id));
   const ids = [...due.slice(0, 6), ...shuffle(hard, rng).slice(0, 2)];
-  const all: GameType[] = ['listen', 'picture', 'firstLetter', 'sentenceChoice', 'riddle', 'rhyme', 'missing', 'build'];
-  const tasks = ids.map((id) => gameFor(ITEM[id], levelOf(p, id), all, rng)).filter(Boolean) as Task[];
+  const all: GameType[] = ['listen', 'picture', 'firstLetter', 'sound', 'sentenceChoice', 'decode', 'riddle', 'rhyme', 'blend', 'missing', 'build', 'spell'];
+  const tasks = ids.map((id) => gameFor(ITEM[id], levelOf(p, id), all, rng, skillBoxes(p, id))).filter(Boolean) as Task[];
   return { tasks };
 }
 

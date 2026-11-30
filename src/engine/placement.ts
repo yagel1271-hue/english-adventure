@@ -59,6 +59,9 @@ export function applyPlacement(p: Profile, level: number, now = Date.now()) {
     }
   }
   // open the first zone that is not known yet
-  const next = ZONES.find((z) => !known.includes(z.id));
+  // The placement test does not check letter SOUNDS, so the Sound Cave is never skipped: it opens
+  // for everyone who knows the letters, next to the first new zone.
+  const next = ZONES.find((z) => !known.includes(z.id) && (z.id !== 'sounds' || !known.length));
   if (next) p.zones[next.id] ??= { unlocked: true, bossDone: false, bossBest: 0 };
+  if (known.length) p.zones.sounds ??= { unlocked: true, bossDone: false, bossBest: 0 };
 }

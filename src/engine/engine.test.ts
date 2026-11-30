@@ -17,8 +17,8 @@ describe('content', () => {
   it('is valid', () => {
     expect(validateContent()).toEqual([]);
   });
-  it('has 9 zones and enough items', () => {
-    expect(ZONES.length).toBe(9);
+  it('has 10 zones (with the Sound Cave) and enough items', () => {
+    expect(ZONES.length).toBe(10);
     expect(ALL_ITEMS.length).toBeGreaterThan(300);
   });
 });
@@ -132,7 +132,7 @@ describe('progress', () => {
     expect(bossUnlocked(p, forest)).toBe(true);
     const out = finishRun(p, { start: 0, kind: 'boss', zone: 'forest', correct: 8, total: 10 }, p.wallet.xp);
     expect(out.bossPassed).toBe(true);
-    expect(out.zoneUnlocked?.id).toBe('village');
+    expect(out.zoneUnlocked?.id).toBe('sounds');
     expect(p.wallet.diamonds).toBeGreaterThanOrEqual(5);
     expect(p.achievements).toContain('first_boss');
     expect(p.gear.length).toBe(forest.units.length);
@@ -171,5 +171,7 @@ describe('progress', () => {
     expect(p.zones.farm.bossDone).toBe(true);
     expect(p.zones.mine.unlocked).toBe(true);
     expect(p.zones.lake).toBeUndefined();
+    expect(p.zones.sounds.unlocked).toBe(true); // phonics is never skipped by placement
+    expect(p.zones.sounds.bossDone).toBe(false);
   });
 });

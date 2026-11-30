@@ -434,3 +434,70 @@ export function marker(color = '#ffd54f', text = '!'): THREE.Sprite {
   s.renderOrder = 11;
   return s;
 }
+
+/**
+ * A "Muddle": a friendly-looking voxel slime that carries a word on its shield.
+ * Hitting it with the sword starts a word duel; knowing the word breaks the shield.
+ */
+export function enemyModel(color: string): { root: THREE.Group; body: THREE.Group; badge: THREE.Group } {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  const dark = new THREE.Color(color).multiplyScalar(0.7).getStyle();
+  const v = new Vox()
+    .box(0, 0.42, 0, 1.0, 0.8, 1.0, color)
+    .box(0, 0.86, 0, 0.8, 0.12, 0.8, dark)
+    .box(-0.22, 0.55, 0.51, 0.2, 0.22, 0.04, '#ffffff')
+    .box(0.22, 0.55, 0.51, 0.2, 0.22, 0.04, '#ffffff')
+    .box(-0.2, 0.52, 0.535, 0.09, 0.12, 0.03, '#1d1d1d')
+    .box(0.2, 0.52, 0.535, 0.09, 0.12, 0.03, '#1d1d1d')
+    .box(-0.22, 0.72, 0.52, 0.24, 0.05, 0.03, '#1d1d1d')
+    .box(0.22, 0.72, 0.52, 0.24, 0.05, 0.03, '#1d1d1d')
+    .box(0, 0.3, 0.515, 0.3, 0.06, 0.03, '#3a1a1a');
+  const m = v.mesh();
+  m.castShadow = true;
+  body.add(m);
+  root.add(body);
+  // the word shield floats above the head
+  const badge = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), new THREE.MeshBasicMaterial({ color: '#ffd54f', side: THREE.DoubleSide }));
+  // the shield hides its word: a question mark, never the picture (that would give the answer away)
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: letterTexture('?', '#fffbe6', '#6a1b9a'), transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }));
+  pic.position.z = 0.01;
+  const inner = new THREE.Mesh(new THREE.CircleGeometry(0.44, 20), new THREE.MeshBasicMaterial({ color: '#fffbe6', side: THREE.DoubleSide }));
+  inner.position.z = 0.005;
+  badge.add(ring, inner, pic);
+  badge.position.y = 1.65;
+  root.add(badge);
+  return { root, body, badge };
+}
+
+/** Decorations that give every kingdom its own look. */
+export function crystalCluster(c: string): THREE.Mesh {
+  const g = new Vox()
+    .box(0, 0.5, 0, 0.3, 1.0, 0.3, c)
+    .box(0.28, 0.3, 0.1, 0.22, 0.6, 0.22, c)
+    .box(-0.25, 0.35, -0.12, 0.2, 0.7, 0.2, c)
+    .box(0.05, 0.2, -0.3, 0.18, 0.4, 0.18, c)
+    .build();
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: c, emissiveIntensity: 0.55 }));
+}
+
+export function banner(color: string): THREE.Mesh {
+  return new Vox()
+    .box(0, 1.6, 0, 0.12, 3.2, 0.12, '#5d4037')
+    .box(0.35, 2.7, 0, 0.6, 0.9, 0.06, color)
+    .box(0.35, 2.15, 0, 0.6, 0.2, 0.06, '#ffd54f')
+    .box(0, 3.25, 0, 0.2, 0.2, 0.2, '#ffd54f')
+    .mesh();
+}
+
+export function torch(): THREE.Mesh {
+  return new Vox().box(0, 0.8, 0, 0.14, 1.6, 0.14, '#5d4037').box(0, 1.7, 0, 0.26, 0.26, 0.26, '#ff9800').box(0, 1.9, 0, 0.16, 0.18, 0.16, '#ffeb3b').mesh();
+}
+
+export function floatingIsland(grass: string): THREE.Mesh {
+  const v = new Vox();
+  v.box(0, 0, 0, 6, 1, 6, grass).box(0, -1, 0, 5, 1, 5, '#8d6e63').box(0, -2, 0, 3.5, 1, 3.5, '#795548').box(0, -3, 0, 2, 1, 2, '#6d4c41').box(0, -4, 0, 0.8, 1, 0.8, '#5d4037');
+  v.box(1.2, 1.2, 0.8, 0.4, 1.4, 0.4, '#6d4c41').box(1.2, 2.4, 0.8, 1.8, 1.4, 1.8, '#43a047');
+  return v.mesh();
+}

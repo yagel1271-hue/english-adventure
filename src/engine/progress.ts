@@ -3,7 +3,7 @@ import type { Unit, Zone } from '../content';
 import type { Profile, SessionLog } from './model';
 import { today } from './model';
 import type { Result } from './generator';
-import { KNOWN_BOX, isHard, learnedCount, record, unitProgress } from './srs';
+import { KNOWN_BOX, isHard, learnedCount, record, unitMastery, unitProgress } from './srs';
 
 export interface Gain { coins: number; diamonds: number; xp: number }
 export const zeroGain = (): Gain => ({ coins: 0, diamonds: 0, xp: 0 });
@@ -48,6 +48,7 @@ export interface RunOutcome {
   gain: Gain;
   stars: number;
   unitJustDone?: Unit;
+  unitJustMastered?: Unit;
   bossPassed?: boolean;
   zoneUnlocked?: Zone;
   newAchievements: string[];
@@ -75,6 +76,12 @@ export function finishRun(
       out.unitJustDone = unit;
       out.gain.coins += 20;
       if (!p.gear.includes(unit.id)) p.gear.push(unit.id);
+    }
+    // proven mastery: remembered on another day in two skills -> a crown and diamonds
+    if (u.done && !u.mastered && unitMastery(p, unit) >= 1) {
+      u.mastered = true;
+      out.unitJustMastered = unit;
+      out.gain.diamonds += 3;
     }
   }
 

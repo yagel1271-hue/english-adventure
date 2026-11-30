@@ -85,7 +85,8 @@ c_gray|gray|אפור|color:#9e9e9e`,
 |rabbit|ארנב|🐇
 |goat|עז|🐐
 |bee|דבורה|🐝
-|mouse|עכבר|🐭`,
+|mouse|עכבר|🐭
+|hamster|אוגר|🐹`,
 
   fruit: `
 |apple|תפוח|🍎
@@ -373,8 +374,7 @@ n100|one hundred|מאה|num:100`,
   insects: `
 |ant|נמלה|🐜
 |ladybug|פרת משה רבנו|🐞
-|caterpillar|זחל|🐛
-|hamster|אוגר|🐹`,
+|caterpillar|זחל|🐛`,
 
   vegetables: `
 |tomato|עגבנייה|🍅
@@ -489,6 +489,19 @@ const LETTER_SAY: Record<string, string> = {
   a: 'ay', b: 'bee', c: 'see', d: 'dee', e: 'ee', f: 'eff', g: 'jee', h: 'aitch', i: 'eye', j: 'jay', k: 'kay', l: 'ell', m: 'em',
   n: 'en', o: 'oh', p: 'pee', q: 'queue', r: 'are', s: 'ess', t: 'tee', u: 'you', v: 'vee', w: 'double you', x: 'ex', y: 'why', z: 'zee',
 };
+
+// Letter SOUNDS for phonics (not names). Speech engines cannot say a bare phoneme perfectly, so each sound is a
+// short spelling that most engines read close to the sound, and it is always followed by a key word.
+export const LETTER_SOUND: Record<string, { say: string; show: string }> = {
+  s: { say: 'sss', show: '/s/' }, a: { say: 'aah', show: '/a/' }, t: { say: 'tuh', show: '/t/' }, p: { say: 'puh', show: '/p/' },
+  i: { say: 'ih', show: '/i/' }, n: { say: 'nnn', show: '/n/' }, m: { say: 'mmm', show: '/m/' }, d: { say: 'duh', show: '/d/' },
+  g: { say: 'guh', show: '/g/' }, o: { say: 'aw', show: '/o/' }, c: { say: 'kuh', show: '/k/' }, k: { say: 'kuh', show: '/k/' },
+  e: { say: 'eh', show: '/e/' }, u: { say: 'uh', show: '/u/' }, r: { say: 'rrr', show: '/r/' }, h: { say: 'huh', show: '/h/' },
+  b: { say: 'buh', show: '/b/' }, f: { say: 'fff', show: '/f/' }, l: { say: 'lll', show: '/l/' }, w: { say: 'wuh', show: '/w/' },
+  j: { say: 'juh', show: '/j/' }, v: { say: 'vvv', show: '/v/' }, x: { say: 'ks', show: '/ks/' }, y: { say: 'yuh', show: '/y/' },
+  z: { say: 'zzz', show: '/z/' }, q: { say: 'kwuh', show: '/kw/' },
+};
+export const LETTER_KEYWORD = (l: string) => LETTER_EXAMPLES[l]?.[0] ?? '';
 
 function parse(cat: string, text: string): Item[] {
   return text

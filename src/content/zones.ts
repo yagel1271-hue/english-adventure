@@ -1,11 +1,20 @@
 import type { Unit, Zone } from './types';
-import { LETTER_ORDER, RHYMES } from './words';
+import { LETTER_ORDER, RHYMES, WORDS } from './words';
 import { SENTENCE_GROUPS } from './sentences';
 import { STORIES, DIALOGUES, RIDDLES } from './stories';
 
-const W = ['listen', 'picture', 'match', 'memory', 'missing', 'speak'] as const;
-const L = ['listen', 'caseMatch', 'firstLetter', 'memory', 'speak'] as const;
-const S = ['sentenceChoice', 'build', 'speak'] as const;
+const W = ['listen', 'picture', 'decode', 'match', 'memory', 'missing', 'spell', 'speak'] as const;
+const L = ['listen', 'caseMatch', 'firstLetter', 'sound', 'memory', 'speak'] as const;
+const S = ['sentenceChoice', 'decode', 'build', 'speak'] as const;
+const P = ['sound', 'firstLetter', 'caseMatch', 'speak'] as const; // letter sounds
+const B = ['blend', 'decode', 'listen', 'spell', 'speak'] as const; // blending CVC words
+
+/** Word ids by their English text (for the phonics units). */
+const byEn = (s: string) => s.trim().split(/\s+/).map((en) => {
+  const w = WORDS.find((x) => x.en === en);
+  if (!w) throw new Error('no word ' + en);
+  return w.id;
+});
 
 const ids = (s: string) => s.trim().split(/\s+/);
 const letters = (s: string) => s.split('').map((l) => `L_${l}`);
@@ -31,6 +40,23 @@ export const ZONES: Zone[] = [
       unit('f4', 'כל האותיות', 'מגיעים לעץ הזקן', '🌳', letters(lo.slice(18)), L, { icon: '🗝️', en: 'old key', he: 'מפתח עתיק' }),
       unit('f5', 'דברים ביער', 'מוצאים את שער הכפר', '🍄', ids('tree leaf flower sun moon star cloud rain mushroom grass'), W, { icon: '🔦', en: 'flashlight', he: 'פנס' }),
       unit('f6', 'חרוזים', 'שרים עם ציפורי היער', '🎵', RHYMES.map((r) => r[0]), ['rhyme'], { icon: '🎶', en: 'flute', he: 'חליל' }),
+    ],
+  },
+  {
+    id: 'sounds', name: 'מערת הצלילים', nameEn: 'Sound Cave', stage: 1, stageName: 'יסודות', icon: '🔊', biome: 'cave',
+    pos: { x: 27, y: 62 },
+    npc: { name: 'העטלפה אֶקוֹ', icon: '🦇', hello: 'Every letter has a sound! Listen: sss, aah, tuh!', helloHe: 'לכל אות יש צליל! אם מחברים צלילים, אפשר לקרוא כל מילה!' },
+    boss: { name: 'הד המערה', he: 'ההד הגדול חוזר רק על מי שמכיר את הצלילים ויודע לחבר אותם למילים!' },
+    units: [
+      unit('s1', 'צלילים: s a t p', 'שומעים את ההד הראשון', '👂', letters('satp'), P, { icon: '🔔', en: 'bell', he: 'פעמון' }),
+      unit('s2', 'צלילים: i n m d', 'מדליקים פנס במערה', '🕯️', letters('inmd'), P, { icon: '🕯️', en: 'candle', he: 'נר' }),
+      unit('s3', 'צלילים: g o c k', 'מוצאים את השביל הנסתר', '🪨', letters('gock'), P, { icon: '🧭', en: 'compass', he: 'מצפן' }),
+      unit('s4', 'צלילים: e u r h b', 'מעירים את העטלפים', '🦇', letters('eurhb'), P, { icon: '🪶', en: 'feather', he: 'נוצה' }),
+      unit('s5', 'צלילים: f l j v w', 'שומעים את מפל המים', '💧', letters('fljvw'), P, { icon: '🐚', en: 'shell', he: 'צדף' }),
+      unit('s6', 'צלילים: x y z q', 'מגיעים ללב המערה', '💎', letters('xyzq'), P, { icon: '💎', en: 'gem', he: 'אבן חן' }),
+      unit('s7', 'מחברים צלילים: a', 'הקריסטלים מתחילים לשיר', '🎶', byEn('cat hat bat bag map dad sad'), B, { icon: '🎤', en: 'microphone', he: 'מיקרופון' }),
+      unit('s8', 'מחברים צלילים: i o', 'פותחים את דלת הקריסטל', '🚪', byEn('pig big dig sit six dog box fox hot mom'), B, { icon: '🔑', en: 'crystal key', he: 'מפתח קריסטל' }),
+      unit('s9', 'מחברים צלילים: e u', 'יוצאים מהמערה כקוראים!', '📖', byEn('bed red ten pen leg sun cup run'), B, { icon: '📜', en: 'scroll', he: 'מגילה' }),
     ],
   },
   {

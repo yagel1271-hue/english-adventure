@@ -390,3 +390,47 @@ h1, h2, h3 { margin: 0.3em 0; }
 table.keys { width: 100%; border-collapse: collapse; font-size: 1.05rem; }
 table.keys td { border-bottom: 1px solid #d8ccb0; padding: 7px 6px; }
 table.keys kbd { font-family: var(--en); font-weight: 700; background: #fff; border: 2px solid #3a2a1a; border-bottom-width: 4px; padding: 2px 8px; display: inline-block; min-width: 30px; text-align: center; }
+
+/* ---------- memory fits a landscape screen (6 x 2) ---------- */
+@media (min-aspect-ratio: 5/4) {
+  .memory { grid-template-columns: repeat(6, 1fr); width: min(100%, 135vh); margin: 0 auto; }
+}
+
+/* ---------- phonics ---------- */
+.hl { color: #d84315; }
+.blend-row { display: flex; gap: 12px; justify-content: center; align-items: stretch; flex-wrap: wrap; margin: 8px 0; }
+.blend-tile { min-width: 84px; padding: 8px 14px; background: #f3e0b5; border: 4px solid #8c5f30; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; align-items: center; font-family: var(--en); transition: transform 0.15s, background 0.15s; }
+.blend-tile span { font-size: 3rem; font-weight: 700; line-height: 1; }
+.blend-tile small { font-size: 1rem; color: #6d4c41; }
+.blend-tile.lit { background: #fff59d; transform: translateY(-8px) scale(1.08); }
+.blend-go { font-size: 1.3rem; padding: 0 18px; background: #7e57c2; color: #fff; border: 4px solid #1d1d1d; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3); }
+.read-card { padding: 18px 28px; display: inline-block; }
+.kbd { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-top: 8px; user-select: none; }
+.kbd-row { display: flex; gap: 6px; }
+.kbd-key { width: clamp(30px, 7.5vw, 58px); height: clamp(40px, 7.5vw, 58px); font-family: var(--en); font-size: clamp(1.1rem, 3vw, 1.7rem); font-weight: 700; background: #fff; border: 3px solid #1d1d1d; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3); }
+.kbd-key:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); }
+.kbd-key.glow { background: #fff59d; animation: glow 0.8s infinite alternate; }
+.slots.shake { animation: shake 0.35s; }
+.crown { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.4)); }
+
+/* ---------- RPG: hearts, duels, story, powers ---------- */
+.w3d-hearts { display: flex; gap: 2px; background: rgba(40, 26, 14, 0.82); border: 3px solid #1d1d1d; padding: 6px 8px; font-size: 1.1rem; line-height: 1; }
+.w3d-hearts span { transition: transform 0.2s; }
+.w3d-hearts span.on { animation: heartbeat 2.4s infinite; }
+@keyframes heartbeat { 0%, 90%, 100% { transform: scale(1); } 95% { transform: scale(1.2); } }
+.enc-title { font-size: 1.25rem; }
+.npc-he { font-size: 1.3rem; font-weight: 800; line-height: 1.5; background: #fffbe6; border: 3px solid #e6c56b; padding: 10px 14px; margin: 6px 0; }
+.w3d-sheet.duel { border-color: #8e24aa; box-shadow: 0 0 0 4px #ce93d8, 0 10px 0 rgba(0, 0, 0, 0.35); }
+.story-sheet { background: linear-gradient(#fffaf0, #f3e5c6); }
+.story-text { font-size: 1.2rem; line-height: 1.7; font-weight: 700; }
+.stones { display: flex; justify-content: center; gap: 10px; font-size: 2rem; filter: grayscale(0.85) opacity(0.5); }
+.stones span.got { filter: none; }
+.stones:has(.got) { filter: none; }
+.stones span:not(.got) { filter: grayscale(1) opacity(0.45); }
+.card.power { display: flex; gap: 12px; align-items: center; padding: 10px; margin: 6px 0; opacity: 0.85; }
+.card.power.on { opacity: 1; background: #f1fbe9; border-color: #5fb43f; }
+.power-icon { font-size: 2.2rem; width: 52px; text-align: center; }
+@media (max-width: 700px) {
+  .w3d-hearts { font-size: 0.85rem; padding: 4px 5px; }
+  .npc-he { font-size: 1.05rem; }
+}

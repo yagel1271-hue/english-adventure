@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ITEM, ZONES, findUnit } from '../../content';
 import type { Profile } from '../../engine/model';
 import { newProfile, today } from '../../engine/model';
-import { isHard, isKnown, learnedCount, maxBox, totals, unitProgress } from '../../engine/srs';
+import { isHard, isKnown, learnedCount, masteredCount, maxBox, totals, unitProgress } from '../../engine/srs';
 import { useStore } from '../../state/store';
 import { exportBackup, hashPin, newSalt, parseBackup } from '../../services/storage';
 import { hebrewVoiceAvailable, rankedEnglishVoices, recognitionSupported, sayEn } from '../../services/audio';
 import { Bar, Btn, En, Hero, Icon } from '../common';
-import type { Skill } from '../../content';
+import { SKILLS, type Skill } from '../../content';
 import { WORLDS } from '../../content/worlds';
 import { ensureWorld, mastery } from '../../engine/world';
 
@@ -85,7 +85,11 @@ function ParentArea() {
   );
 }
 
-const SKILL_HE: Record<Skill, string> = { listen: 'הקשבה', read: 'קריאה', write: 'כתיבה', speak: 'דיבור' };
+const SKILL_HE: Record<Skill, string> = { listen: 'האזנה', meaning: 'הבנת משמעות', phonics: 'פונטיקה (צלילים)', read: 'קריאה בלי תמונה', speak: 'דיבור', write: 'כתיבה', use: 'שימוש בהקשר' };
+const SKILL_INFO: Record<Skill, string> = {
+  listen: 'מזהה מילה מתוך שמע', meaning: 'מתאים מילה למשמעות (עם תמונה)', phonics: 'מזהה צלילי אותיות ומחבר אותם',
+  read: 'מזהה מילה כתובה בלי תמונה ובלי קול', speak: 'אמר את המילה וזיהוי הדיבור זיהה אותה', write: 'כותב או משלים את האיות', use: 'מבין הוראות, משפטים, סיפורים ושיחות',
+};
 const KIND_HE = { unit: 'משימה', boss: 'אתגר בוס', review: 'חזרה', placement: 'בדיקת רמה' };
 const CAT_HE: Record<string, string> = {
   letters: 'אותיות', nature: 'טבע', numbers: 'מספרים', colors: 'צבעים', objects: 'חפצים', farm: 'חיות חווה', fruit: 'פירות', food: 'אוכל',
@@ -111,7 +115,7 @@ function Report({ p }: { p: Profile }) {
   const maxMin = Math.max(10, ...days.map((d) => d.min));
   const current = ZONES.filter((z) => p.zones[z.id]?.unlocked).pop();
 
-  const skills = (['listen', 'read', 'write', 'speak'] as Skill[]).map((s) => {
+  const skills = SKILLS.map((s) => {
     let c = 0, w = 0, boxes = 0, n = 0;
     for (const id of ids) {
       const st = p.progress[id][s];
@@ -143,6 +147,8 @@ function Report({ p }: { p: Profile }) {
   const sk = Object.fromEntries(skills.map((s) => [s.s, s]));
   if (weakCats.length) recs.push(`לתרגל יחד: ${weakCats.map((c) => CAT_HE[c.k] ?? c.k).join(', ')}. אפשר לחפש את המילים בבית ולשאול "What is this?".`);
   if (sk.speak.answers < 5) recs.push(p.settings.speech ? 'לעודד את הילד לדבר בקול במשימות הדיבור.' : 'כדאי לעודד את הילד לומר את המילים בקול. אפשר להפעיל זיהוי דיבור בהגדרות.');
+  if (sk.phonics.answers >= 5 && sk.phonics.acc < 0.7) recs.push('הצלילים עוד מאתגרים: כדאי להגיד יחד צלילים (sss, mmm) ולחבר אותם למילים קצרות כמו s-u-n.');
+  if (sk.read.answers >= 5 && sk.read.acc < 0.7) recs.push('הקריאה בלי תמונה עוד מאתגרת: כדאי לכתוב מילים קצרות על פתקים ולשחק "מה כתוב כאן?".');
   if (sk.write.answers >= 5 && sk.write.acc < 0.7) recs.push('האיות עוד מאתגר: כדאי לכתוב יחד מילים קצרות (cat, dog, sun).');
   if (sk.listen.answers >= 5 && sk.listen.acc < 0.7) recs.push('ההקשבה מאתגרת: כדאי להשמיע מילים ושירים קצרים באנגלית.');
   if (week < 30) recs.push('15 דקות ביום, רוב ימי השבוע, עדיפות על פני מפגש ארוך אחד.');
@@ -173,6 +179,7 @@ function Report({ p }: { p: Profile }) {
       <div className="tiles4">
         <div className="card stat"><b>{learned}</b><span>מילים ומשפטים שנלמדו</span></div>
         <div className="card stat"><b>{known}</b><span>מוכרים היטב (חזרו נכון כמה ימים)</span></div>
+        <div className="card stat"><b>{masteredCount(p)}</b><span>שליטה מוכחת (2 כישורים, בימים שונים)</span></div>
         <div className="card stat"><b>{week}</b><span>דקות למידה ב-7 הימים האחרונים</span></div>
         <div className="card stat"><b>{current ? current.icon + ' ' + current.name : '-'}</b><span>האזור הנוכחי</span></div>
       </div>
@@ -195,12 +202,12 @@ function Report({ p }: { p: Profile }) {
         <h3>רמה לפי כישור</h3>
         {skills.map((s) => (
           <div key={s.s} className="skill-row">
-            <span className="skill-name">{SKILL_HE[s.s]}</span>
+            <span className="skill-name" title={SKILL_INFO[s.s]}>{SKILL_HE[s.s]}</span>
             <Bar value={s.level} color="#2e86de" />
             <small>{s.answers ? `${Math.round(s.acc * 100)}% הצלחה ב-${s.answers} תשובות` : 'עדיין אין נתונים'}</small>
           </div>
         ))}
-        <small className="muted">דיבור נמדד רק כשזיהוי הדיבור מופעל. בלי זיהוי, הילד מתרגל "הקשב וחזור" והניסיון לא נבדק.</small>
+        <small className="muted">כל כישור נמדד בנפרד לכל מילה. דיבור נמדד רק כשזיהוי הדיבור מופעל, ונבדק רק שהמילה זוהתה, לא איכות ההגייה. בלי זיהוי, הילד מתרגל "הקשב וחזור" והניסיון לא נמדד.</small>
       </div>
 
       <div className="card">
