@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Control Center · English Adventure Studio</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <form id="loginForm" class="login-card">
+      <div class="brand big">◆ AI Control Center</div>
+      <p class="muted">סטודיו הפיתוח של הרפתקת הקוביות. הכניסה למנהל בלבד.</p>
+      <label>קוד מנהל<input id="token" type="password" autocomplete="current-password" required /></label>
+      <button class="btn primary" type="submit">כניסה</button>
+      <p id="loginErr" class="err"></p>
+      <p class="muted small">הקוד נמצא בקובץ <code>~/.english-adventure-studio/admin-token</code> במחשב שמריץ את הסטודיו.</p>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="side">
+      <div class="brand">◆ AI Control Center</div>
+      <nav id="nav"></nav>
+      <div class="side-foot">
+        <div id="conn" class="conn">מתחבר…</div>
+        <div id="providerBox" class="provider"></div>
+        <button id="logout" class="btn ghost small">יציאה</button>
+      </div>
+    </aside>
+    <main>
+      <header class="top">
+        <h1 id="title"></h1>
+        <div class="top-actions">
+          <span id="pausedBadge" class="badge warn hidden">⏸ כל הסוכנים מושהים</span>
+          <button id="btnPause" class="btn">⏸ Pause All</button>
+          <button id="btnResume" class="btn">▶ Resume All</button>
+        </div>
+      </header>
+      <div id="banner" class="banner hidden"></div>
+      <section id="view"></section>
+    </main>
+  </div>
+  <div id="modal" class="modal hidden"><div class="modal-card"><button class="btn ghost close" id="modalClose">✕</button><div id="modalBody"></div></div></div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

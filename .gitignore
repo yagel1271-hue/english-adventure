@@ -23,3 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 dist-single
+
+# AI Game Studio
+studio-e2e-shots
+studio/studio.config.json
