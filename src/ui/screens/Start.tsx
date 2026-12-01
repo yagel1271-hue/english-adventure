@@ -11,6 +11,11 @@ export function Profiles() {
   const { data, selectProfile, go } = useStore();
   return (
     <div className="screen start-screen">
+      <div className="start-land" aria-hidden="true">
+        <div className="far" /><div className="near" />
+        <span className="castle">🏰</span><span className="tree1">🌳</span><span className="tree2">🌲</span>
+        <span className="isle">🏝️</span><span className="isle2">☁️</span>
+      </div>
       <div className="logo">
         <div className="logo-en" dir="ltr">BLOCK ENGLISH<br />ADVENTURE</div>
         <div className="logo-he">הרפתקת הקוביות</div>

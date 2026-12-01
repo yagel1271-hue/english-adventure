@@ -2,6 +2,24 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+
+/** A gentle "storybook" colour grade: a bit more colour, soft contrast and a warm vignette. */
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+      c.rgb = mix(vec3(l), c.rgb, 1.16);
+      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
+      c.rgb *= vec3(1.03, 1.0, 0.97);
+      float d = distance(vUv, vec2(0.5));
+      c.rgb *= mix(1.0, 0.9, smoothstep(0.5, 0.9, d));
+      gl_FragColor = c;
+    }`,
+};
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { WorldDef } from '../content/worlds';
 import { buildTerrain, N, WATER, tIdx, type Terrain } from './terrain';
@@ -121,6 +139,9 @@ export class Game {
   // trees that may hide the hero from the camera
   private trees: { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4; x: number; z: number; hidden: boolean }[] = [];
   private camCheck = 0;
+  private floats: { s: THREE.Sprite; t: number; y0: number }[] = [];
+  private shake = 0;
+  private dustT = 0;
   private enemyCol: string;
 
   constructor(container: HTMLElement, opts: GameOptions) {
@@ -169,7 +190,7 @@ export class Game {
     this.scene.add(this.particles);
 
     // player
-    this.player = new Humanoid(opts.look);
+    this.player = new Humanoid(opts.look, 1, { cape: new THREE.Color(opts.look.shirt).multiplyScalar(0.55).lerp(new THREE.Color('#8e1b3a'), 0.55).getStyle() });
     this.player.setGear(opts.equipped);
     this.player.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
     this.scene.add(this.player.root);
@@ -240,6 +261,7 @@ export class Game {
       comp.addPass(new RenderPass(this.scene, this.camera));
       comp.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.5, 0.9));
       comp.addPass(new OutputPass());
+      comp.addPass(new ShaderPass(GradeShader));
       this.composer = comp;
     } catch {
       this.composer = undefined;
@@ -824,6 +846,36 @@ export class Game {
     this.opts.ability = ability;
   }
 
+  /** Floating text over the world (+6 🪙, -1 ❤): rises and fades. */
+  floatText(text: string, color: string, x: number, y: number, z: number) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 96;
+    const g = c.getContext('2d')!;
+    g.font = '900 54px Rubik, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = 'rgba(20,10,40,0.9)';
+    g.strokeText(text, 128, 50);
+    g.fillStyle = color; g.fillText(text, 128, 50);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    s.scale.set(2.2, 0.82, 1);
+    s.position.set(x, y, z);
+    s.renderOrder = 10;
+    this.scene.add(s);
+    this.floats.push({ s, t: 0, y0: y });
+  }
+
+  private updateFloats(dt: number) {
+    for (const f of this.floats) {
+      f.t += dt;
+      f.s.position.y = f.y0 + f.t * 1.3;
+      (f.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - Math.max(0, f.t - 0.6) / 0.7);
+      if (f.t > 1.3) { this.scene.remove(f.s); (f.s.material as THREE.SpriteMaterial).map?.dispose(); f.s.material.dispose(); }
+    }
+    this.floats = this.floats.filter((f) => f.t <= 1.3);
+  }
+
   burst(x: number, y: number, z: number, color: string, n = 20) {
     const c = new THREE.Color(color);
     for (let i = 0; i < n && this.parts.length < 300; i++)
@@ -954,10 +1006,12 @@ export class Game {
   }
 
   /** The word duel was won: the Muddle pops into sparkles and coins. */
-  defeatEnemy(id: string) {
+  defeatEnemy(id: string, label?: string) {
     const e = this.ents.find((x) => x.id === id);
     if (!e) return;
     const y = this.terrain.heightAt(e.x, e.z);
+    if (label) this.floatText(label, '#ffd34d', e.x, y + 1.8, e.z);
+    this.shake = 0.18;
     this.burst(e.x, y + 0.8, e.z, this.enemyCol, 40);
     this.burst(e.x, y + 1.2, e.z, '#ffd54f', 30);
     this.player.play('slash', 0.4);
@@ -986,6 +1040,8 @@ export class Game {
     from.stun = 1.5;
     if (Math.random() < (this.opts.ability.block ?? 0)) { this.burst(this.pos.x, this.pos.y + 1.2, this.pos.z, '#90caf9', 16); sfx.click(); return; }
     this.hearts = Math.max(0, this.hearts - 1);
+    this.floatText('-1 ❤', '#ff5a6e', this.pos.x, this.pos.y + 2.1, this.pos.z);
+    this.shake = 0.35;
     sfx.wrong();
     this.player.play('sad', 0.5);
     this.burst(this.pos.x, this.pos.y + 1.2, this.pos.z, '#ff5252', 14);
@@ -1117,6 +1173,15 @@ export class Game {
     this.player.root.position.copy(this.pos);
     this.player.root.rotation.y = this.player.anim === 'happy' ? this.player.root.rotation.y : this.facing;
     this.player.update(dt, mag * (run ? 1 : 0.5), this.grounded);
+    // little dust puffs at the feet when running
+    if (run && mag > 0.5 && this.grounded) {
+      this.dustT -= dt;
+      if (this.dustT <= 0) {
+        this.dustT = 0.09;
+        const c = new THREE.Color(this.terrain.isWater(this.pos.x, this.pos.z) ? '#cfe8ff' : '#d8c4a0');
+        this.parts.push({ p: new THREE.Vector3(this.pos.x + (Math.random() - 0.5) * 0.3, this.pos.y + 0.08, this.pos.z + (Math.random() - 0.5) * 0.3), v: new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 1.2), life: 0.45, c, s: 0.9 });
+      }
+    }
   }
 
   /**
@@ -1140,6 +1205,12 @@ export class Game {
     if (want.y < gh) want.y = gh;
     this.camera.position.lerp(want, Math.min(1, dt * 8));
     this.camera.lookAt(target);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt);
+      const k = this.shake * 0.5;
+      this.camera.position.x += (Math.random() - 0.5) * k;
+      this.camera.position.y += (Math.random() - 0.5) * k;
+    }
     // trees between the camera and the hero become invisible for a moment
     this.camCheck -= dt;
     if (this.camCheck <= 0 && this.trees.length) {
@@ -1317,6 +1388,7 @@ export class Game {
     this.step(dt);
     this.updateEnts(dt, t);
     this.updateParticles(dt);
+    this.updateFloats(dt);
     this.updateSky(dt, t);
     this.updateCamera(dt);
     if (this.composer) this.composer.render(dt);

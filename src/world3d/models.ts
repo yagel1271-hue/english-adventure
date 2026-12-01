@@ -23,21 +23,52 @@ export class Humanoid {
   oneShot: { anim: Anim; t: number; dur: number } | null = null;
   private gearMeshes: THREE.Object3D[] = [];
 
-  constructor(look: Look, scale = 1) {
+  cape: THREE.Group | null = null;
+
+  constructor(look: Look, scale = 1, opts: { cape?: string } = {}) {
     const S = (n: number) => n;
-    // legs (pivot at hip)
+    const shade = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k).getStyle();
+    const light = (c: string) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.35).getStyle();
+    // legs (pivot at hip): trousers, a knee patch and real shoes with soles
     for (const [leg, x] of [[this.legL, -0.13], [this.legR, 0.13]] as const) {
       leg.position.set(x, 0.75, 0);
-      leg.add(new Vox().box(0, -0.375, 0, 0.24, 0.75, 0.26, look.pants).box(0, -0.7, 0.02, 0.25, 0.1, 0.3, '#3b2a1a').mesh());
+      leg.add(new Vox()
+        .box(0, -0.33, 0, 0.24, 0.66, 0.26, look.pants)
+        .box(0, -0.36, 0.131, 0.18, 0.1, 0.01, shade(look.pants, 0.85), false)
+        .box(0, -0.66, 0.03, 0.26, 0.14, 0.32, '#4e342e')
+        .box(0, -0.735, 0.03, 0.27, 0.03, 0.33, '#2b1d16')
+        .box(0, -0.62, 0.19, 0.2, 0.04, 0.01, '#6d4c41', false)
+        .mesh());
       this.root.add(leg);
     }
+    // body: shirt with collar, buttons and a belt with a golden buckle
     this.body.position.set(0, 0.75, 0);
-    this.body.add(new Vox().box(0, 0.36, 0, 0.5, 0.72, 0.28, look.shirt).box(0, 0.02, 0, 0.52, 0.08, 0.3, look.pants).mesh());
+    this.body.add(new Vox()
+      .box(0, 0.38, 0, 0.5, 0.7, 0.28, look.shirt)
+      .box(0, 0.7, 0.02, 0.36, 0.08, 0.3, light(look.shirt))
+      .box(0, 0.5, 0.141, 0.05, 0.05, 0.01, light(look.shirt), false)
+      .box(0, 0.36, 0.141, 0.05, 0.05, 0.01, light(look.shirt), false)
+      .box(0, 0.06, 0, 0.52, 0.1, 0.3, '#5d4037')
+      .box(0, 0.06, 0.152, 0.11, 0.08, 0.01, '#f4c542', false)
+      .mesh());
     this.root.add(this.body);
+    // arms: sleeve, cuff and hand
     for (const [arm, x] of [[this.armL, -0.36], [this.armR, 0.36]] as const) {
       arm.position.set(x, 1.4, 0);
-      arm.add(new Vox().box(0, -0.2, 0, 0.2, 0.4, 0.22, look.shirt).box(0, -0.5, 0, 0.19, 0.22, 0.2, look.skin).mesh());
+      arm.add(new Vox()
+        .box(0, -0.18, 0, 0.2, 0.38, 0.22, look.shirt)
+        .box(0, -0.38, 0, 0.21, 0.05, 0.23, light(look.shirt))
+        .box(0, -0.5, 0, 0.18, 0.2, 0.19, look.skin)
+        .mesh());
       this.root.add(arm);
+    }
+    // a hero's cape that flutters when running
+    if (opts.cape) {
+      this.cape = new THREE.Group();
+      this.cape.position.set(0, 1.44, -0.16);
+      const c = new Vox().box(0, -0.42, -0.02, 0.56, 0.84, 0.04, opts.cape).box(0, -0.86, -0.02, 0.56, 0.06, 0.04, '#f4c542').box(0, 0.02, 0.02, 0.6, 0.08, 0.08, shade(opts.cape, 0.7)).mesh();
+      this.cape.add(c);
+      this.root.add(this.cape);
     }
     this.hand.position.set(0, -0.62, 0.05);
     this.armR.add(this.hand);
@@ -45,13 +76,31 @@ export class Humanoid {
     this.armL.add(this.offhand);
     // head
     this.head.position.set(0, 1.48, 0);
+    // a friendly face: eyes with whites, irises and a sparkle, eyebrows, nose, rosy cheeks and a smile
     const h = new Vox()
       .box(0, 0.25, 0, 0.5, 0.5, 0.5, look.skin)
-      .box(0, 0.47, -0.02, 0.54, 0.1, 0.54, look.hair)
-      .box(0, 0.3, -0.24, 0.54, 0.4, 0.08, look.hair)
-      .box(-0.11, 0.25, 0.251, 0.09, 0.09, 0.02, '#1d1d3b', false)
-      .box(0.11, 0.25, 0.251, 0.09, 0.09, 0.02, '#1d1d3b', false)
-      .box(0, 0.11, 0.251, 0.16, 0.04, 0.02, '#b04a4a', false);
+      .box(0, 0.49, -0.01, 0.54, 0.1, 0.54, look.hair)
+      .box(0, 0.3, -0.24, 0.54, 0.42, 0.08, look.hair)
+      .box(-0.255, 0.33, -0.04, 0.05, 0.28, 0.44, look.hair)
+      .box(0.255, 0.33, -0.04, 0.05, 0.28, 0.44, look.hair)
+      .box(-0.1, 0.43, 0.245, 0.3, 0.08, 0.04, look.hair)
+      .box(0.16, 0.41, 0.245, 0.16, 0.06, 0.04, look.hair)
+      .box(-0.11, 0.25, 0.252, 0.13, 0.12, 0.01, '#ffffff', false)
+      .box(0.11, 0.25, 0.252, 0.13, 0.12, 0.01, '#ffffff', false)
+      .box(-0.1, 0.24, 0.259, 0.07, 0.1, 0.01, '#3b4a8a', false)
+      .box(0.1, 0.24, 0.259, 0.07, 0.1, 0.01, '#3b4a8a', false)
+      .box(-0.1, 0.235, 0.262, 0.035, 0.05, 0.01, '#141428', false)
+      .box(0.1, 0.235, 0.262, 0.035, 0.05, 0.01, '#141428', false)
+      .box(-0.125, 0.275, 0.266, 0.025, 0.025, 0.01, '#ffffff', false)
+      .box(0.075, 0.275, 0.266, 0.025, 0.025, 0.01, '#ffffff', false)
+      .box(-0.11, 0.345, 0.252, 0.12, 0.025, 0.01, shade(look.hair, 0.8), false)
+      .box(0.11, 0.345, 0.252, 0.12, 0.025, 0.01, shade(look.hair, 0.8), false)
+      .box(0, 0.18, 0.262, 0.05, 0.05, 0.03, shade(look.skin, 0.9))
+      .box(-0.17, 0.15, 0.252, 0.07, 0.04, 0.01, '#f28b82', false)
+      .box(0.17, 0.15, 0.252, 0.07, 0.04, 0.01, '#f28b82', false)
+      .box(0, 0.09, 0.252, 0.11, 0.03, 0.01, '#8a2f3a', false)
+      .box(-0.065, 0.105, 0.252, 0.03, 0.03, 0.01, '#8a2f3a', false)
+      .box(0.065, 0.105, 0.252, 0.03, 0.03, 0.01, '#8a2f3a', false);
     addHat(h, look.hat);
     this.head.add(h.mesh());
     this.root.add(this.head);
@@ -120,6 +169,10 @@ export class Humanoid {
     }
     if (this.anim !== a) this.anim = a;
     const ot = this.oneShot?.t ?? 0;
+    if (this.cape) {
+      const want = 0.12 + (moving > 0.1 ? 0.35 + moving * 0.45 : 0) + (grounded ? 0 : 0.5) + Math.sin(t * (moving > 0.1 ? 14 : 2)) * (moving > 0.1 ? 0.12 : 0.04);
+      this.cape.rotation.x += (want - this.cape.rotation.x) * Math.min(1, dt * 8);
+    }
     // reset
     this.armL.rotation.set(0, 0, 0); this.armR.rotation.set(0, 0, 0);
     this.legL.rotation.set(0, 0, 0); this.legR.rotation.set(0, 0, 0);

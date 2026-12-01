@@ -1,3 +1,4 @@
+import { Hotbar, Minimap } from './WorldHud';
 import { exposeForTests } from '../../services/testhooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ITEM, RANKS } from '../../content';
@@ -77,6 +78,8 @@ export function World3D() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [toast, setToast] = useState<{ k: number; text: string } | null>(null);
   const [arrow, setArrow] = useState<{ deg: number; dist: number; label: string } | null>(null);
+  const targetRef = useRef<{ x: number; z: number } | null>(null);
+  const [hurtFx, setHurtFx] = useState(false);
   const [touch] = useState(() => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   const [tracked, setTracked] = useState<string | null>(null);
   const [hearts, setHearts] = useState({ h: maxHeartsOf(p), max: maxHeartsOf(p) });
@@ -105,7 +108,10 @@ export function World3D() {
       enemies: enemyWords(prof, world, world.enemy.count, new Set()).map((id, i) => ({ id: `en_${id}_${i}`, itemId: id, icon: ITEM[id].icon })),
       maxHearts: maxHeartsOf(prof),
       powers: { doubleJump: powersOf(prof).wings },
-      onHearts: (h, max) => setHearts({ h, max }),
+      onHearts: (h, max) => setHearts((old) => {
+        if (h < old.h) { setHurtFx(true); setTimeout(() => setHurtFx(false), 500); }
+        return { h, max };
+      }),
       onFaint: () => setModal({ type: 'msg', title: 'אופס! התעלפתם 💫', he: 'הבלבולים הצליחו לבלבל אתכם. חזרתם לנקודת ההתחלה עם כל הלבבות. לא איבדתם כלום!\nטיפ: הניפו חרב על בלבול (F או ⚔️) ונצחו אותו בקרב מילים.', icon: '💫' }),
       onNear: setNear,
       onInteract: (e) => handleInteract(e),
@@ -120,9 +126,16 @@ export function World3D() {
       const cur = currentStep(prof, q);
       if (cur?.step.type === 'collect') g.spawnCollectibles(cur.step.tag, cur.step.spawn.model, cur.step.spawn.n, cur.step.spawn.decoys);
     }
-    const onFirst = () => { if (data.device.music !== false) startMusic(() => g.isNight()); window.removeEventListener('pointerdown', onFirst); window.removeEventListener('keydown', onFirst); };
+    const onFirst = () => { if (data.device.music !== false) startMusic(() => g.isNight()); window.removeEventListener('pointerdown', onFirst); window.removeEventListener('keydown', onFirst); window.removeEventListener('keydown', onHot); };
     window.addEventListener('pointerdown', onFirst);
     window.addEventListener('keydown', onFirst);
+    const onHot = (e: KeyboardEvent) => {
+      if (modalRef.current) return;
+      if (e.code === 'KeyJ') setModal({ type: 'quests' });
+      else if (e.code === 'KeyP') setModal({ type: 'powers' });
+      else if (e.code === 'KeyI') setModal({ type: 'gear' });
+    };
+    window.addEventListener('keydown', onHot);
     const seen = (s as { storySeen?: string[] }).storySeen ?? [];
     if (!seen.includes(world.id)) setTimeout(() => setModal({ type: 'story', then: s.visits <= 1 ? 'pixi' : undefined }), 500);
     else if (s.visits <= 1) setTimeout(() => openNpc(world.npcs.find((n) => n.id === 'pixi')!), 600);
@@ -172,6 +185,7 @@ export function World3D() {
         target = g.findEnt((e) => e.kind === 'chest' && !opened.includes(e.id));
         label = '👂 תיבת אוצר';
       }
+      targetRef.current = target ? { x: target.x, z: target.z } : null;
       if (!target) { setArrow(null); return; }
       const ang = Math.atan2(target.x - g.pos.x, target.z - g.pos.z) - (g.yaw + Math.PI);
       setArrow({ deg: (-ang * 180) / Math.PI, dist: Math.round(Math.hypot(target.x - g.pos.x, target.z - g.pos.z)), label });
@@ -377,9 +391,9 @@ export function World3D() {
     if (results.length || isSpeak) questEvents({ type: 'learn', itemId: m.ent.itemId!, kind: 'enemy', correct: true });
     setModal(null);
     if (!results.length && !isSpeak) { g.enemyRetreat(m.ent.id); return; }
-    g.defeatEnemy(m.ent.id);
-    sfx.win();
     const coins = (first ? 6 : 3) * (powersRef.current.spark ? 2 : 1);
+    g.defeatEnemy(m.ent.id, `+${coins} 🪙`);
+    sfx.win();
     update((x) => { x.wallet.coins += coins; x.wallet.xp += first ? 8 : 4; });
     flash(`⚔️ ניצחתם את ה${world.enemy.name}! +${coins} 🪙`);
     // a new Muddle appears somewhere else after a while
@@ -459,17 +473,20 @@ export function World3D() {
       <div ref={hostRef} className="w3d-canvas" />
       {/* HUD */}
       <div className="w3d-hud">
-        <button className="w3d-hero" onClick={() => setModal({ type: 'gear' })}>
-          <Hero avatar={p.avatar} size={40} />
-          <div className="col">
-            <b>{p.name}</b>
-            <small><En>{rank.en}</En></small>
-            <Bar value={nextRank ? (p.wallet.xp - rank.xp) / (nextRank.xp - rank.xp) : 1} color="#f2c94c" />
+        <button className={`pcard ${hurtFx ? 'hurt' : ''}`} onClick={() => setModal({ type: 'gear' })} title="הגיבור והציוד">
+          <div className="pcard-face"><Hero avatar={p.avatar} size={54} /><span className="pcard-lvl">{rankIndex(p.wallet.xp) + 1}</span></div>
+          <div className="pcard-name">{p.name}<small><En>{rank.en}</En></small></div>
+          <div className="pcard-hearts" title="לבבות: נגיעה של בלבול מורידה לב, והם חוזרים לבד">
+            {Array.from({ length: hearts.max }, (_, i) => <span key={i} className={i < hearts.h ? 'on' : 'off'}>❤️</span>)}
           </div>
+          <div className="pcard-xp" title="ניסיון (XP) לדרגה הבאה"><div style={{ width: `${Math.round((nextRank ? (p.wallet.xp - rank.xp) / (nextRank.xp - rank.xp) : 1) * 100)}%` }} /></div>
         </button>
-        <div className="w3d-wallet"><span>🪙 {p.wallet.coins}</span><span>💎 {p.wallet.diamonds}</span><span title="אבני הידע שהחזרתם">🔮 {ensureWorld(p).bossDone.length}/{WORLDS.length}</span></div>
-        <div className="w3d-hearts" title="לבבות. נגיעה של בלבול מורידה לב, והם חוזרים לבד.">{Array.from({ length: hearts.max }, (_, i) => <span key={i} className={i < hearts.h ? 'on' : ''}>{i < hearts.h ? '❤️' : '🤍'}</span>)}</div>
-        <div className="w3d-world">{world.name}</div>
+        <div className="chips">
+          <span className="chip place">🗺️ {world.name}</span>
+          <span className="chip" title="מטבעות">🪙 {p.wallet.coins}</span>
+          <span className="chip" title="יהלומים">💎 {p.wallet.diamonds}</span>
+          <span className="chip" title="אבני הידע שהחזרתם">🔮 {ensureWorld(p).bossDone.length}/{WORLDS.length}</span>
+        </div>
         <div className="w3d-btns">
           <button className="hud-btn" title="משימות" onClick={() => setModal({ type: 'quests' })}>📜</button>
           <button className="hud-btn" title="כוחות" onClick={() => setModal({ type: 'powers' })}>✨</button>
@@ -478,6 +495,18 @@ export function World3D() {
           <button className="hud-btn" title="תפריט" onClick={() => setModal({ type: 'menu' })}>☰</button>
         </div>
       </div>
+      <div className="mm-wrap"><Minimap game={gameRef} target={targetRef} /></div>
+      {!touch && !modal && (
+        <Hotbar
+          near={!!near}
+          onSword={() => gameRef.current?.swing()}
+          onAct={() => gameRef.current?.interact()}
+          onJump={() => gameRef.current?.jump()}
+          onQuests={() => setModal({ type: 'quests' })}
+          onPowers={() => setModal({ type: 'powers' })}
+          onBag={() => setModal({ type: 'gear' })}
+        />
+      )}
       {/* quest tracker */}
       {quests.length > 0 && (
         <div className="w3d-tracker">
